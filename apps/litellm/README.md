@@ -259,3 +259,55 @@ and plugins. Keep production settings unchanged until evidence supports
 a fix. Retest against a stable LiteLLM release containing #52156
 before removing the reasoning allowlist. No automatic rollout or
 production inference is part of this change.
+
+
+### Upstream research (2026-11-28)
+
+Official Go documentation requires a stable per-conversation
+`x-opencode-session` and truthful client User-Agent; LiteLLM's native Go
+adapter preserves an explicit header and maps `x-litellm-session-id`
+when supplied. The current guarded configuration is consistent with
+that design. Do not globally forward headers or synthesize affinity.
+
+For the existing OpenCode v2 custom DeepSeek model, compare these
+model-level compatibility fields against the native Go client:
+`reasoningField: "reasoning_content"`, `requireReasoning: true`,
+`maxTokensField: "max_tokens"`, and `streamUsage: true`.
+The official model docs describe these fields, not a guarantee that
+adding them changes cache behavior. Verify the client's existing
+effective values first. Inspect `supportsPromptCacheKey` and whether
+the native route emits `prompt_cache_key`; only enable the custom
+route's field after confirming that the pinned LiteLLM adapter
+accepts and forwards it and Go supports it. Never set a global or
+static cache key. Do not add cache_control markers or cache TTLs
+intended for other providers.
+
+Test with one active agent, fixed reasoning effort, unchanged tools
+and no dynamic system-prompt rewriting before adding parallel Leads,
+subagents or plugins. OpenCode issue #61556 (duplicate of #61318)
+reports overlapping parent and child requests sharing affinity and
+losing cache. Do not rewrite parent affinity globally based on this
+report; compare serial vs concurrent requests first. #58175 was
+traced to local prompt rewriting, not a universal context threshold.
+#63935 reports effort-related misses but follow-up measurements did
+not reproduce a deterministic effort-in-cache-key effect. #50258
+reports misses even with unchanged request bodies and affinity;
+upstream cache misses cannot necessarily be fixed in LiteLLM.
+These are issue reports, not verified results for this deployment.
+
+As of this review, the published 1.112.0rc1 notes identify 1.111.0 as
+the previous stable release. Keep the existing pinned stable image
+and temporary reasoning workaround until a stable successor with
+#52156 is verified. Re-run the wire test before upgrading.
+
+Sources:
+- https://docs.litellm.ai/docs/providers/opencode_go
+- https://opencode.ai/docs/console/go/
+- https://opencode.ai/de/docs/models/
+- https://github.com/BerriAI/litellm/issues/33184 (OpenAI parameter forwarding bug; not proof of the same bug on Go)
+- https://github.com/anomalyco/opencode/issues/61556
+- https://github.com/anomalyco/opencode/issues/61318
+- https://github.com/anomalyco/opencode/issues/58175
+- https://github.com/anomalyco/opencode/issues/63935
+- https://github.com/anomalyco/opencode/issues/50258
+- https://docs.litellm.ai/release_notes/v1.112.0rc1/v1-112-0-rc-1
