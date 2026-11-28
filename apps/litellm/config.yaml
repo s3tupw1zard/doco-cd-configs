@@ -61,6 +61,36 @@ model_list:
     model_info:
       supports_reasoning: true
       reasoning_effort_levels: []
+  # Auxiliary Go APIs use explicit compatible transports in LiteLLM 1.111.0.
+  - model_name: go-qwen3-embedding-8b
+    litellm_params:
+      model: openai/qwen3-embedding-8b
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_API_KEY
+    model_info:
+      mode: embedding
+      max_input_tokens: 32768
+      input_cost_per_token: 0.00000001
+      output_cost_per_token: 0
+  - model_name: go-text-embedding-3-small
+    litellm_params:
+      model: openai/text-embedding-3-small
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_API_KEY
+    model_info:
+      mode: embedding
+      max_input_tokens: 8192
+      input_cost_per_token: 0.00000002
+      output_cost_per_token: 0
+  - model_name: go-jev-1.14
+    litellm_params:
+      model: typesafe/jev-1.14
+      api_base: https://opencode.ai/inference/go/systemone
+      api_key: os.environ/OPENCODE_API_KEY
+    model_info:
+      mode: evaluation
+      input_cost_per_token: 0.000000042
+      output_cost_per_token: 0
   - model_name: chat-glm-5.3-flash
     litellm_params:
       model: openrouter/z-ai/glm-5.3-flash

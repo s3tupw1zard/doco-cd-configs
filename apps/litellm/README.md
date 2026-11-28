@@ -105,3 +105,63 @@ Sources:
 - https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/litellm_core_utils/reasoning_effort_capability.py
 - https://opencode.ai/docs/models/
 - https://github.com/openchamber/openchamber/blob/main/packages/docs/content/docs/providers.mdx
+
+## Go Plus embeddings and Jev
+
+The Console model switches are not the Go subscription catalog. Go and Go
+Plus document the same auxiliary model selection; Plus has the larger
+shared allowance. Qwen3 Embedding 8B ($0.01/M input), text-embedding-3-small
+($0.02/M), and Jev 1.14 ($0.042/M input, free output) are configured.
+Gemini Embedding 2 ($0.20/M) is deliberately omitted. Console-only models
+are not configured, and no pay-as-you-go Console fallback is permitted.
+Auxiliary models use list prices, without a Go discount; Go Plus has a
+$40 monthly equivalent limit for these models, shared with other Go
+usage. The provider's usage endpoint is authoritative; proxy spend
+estimates are not subscription allowance or actual balance charges.
+Disable Extra Usage if a hard subscription-only limit is desired.
+
+LiteLLM 1.111.0 does not have native Go embedding or Decisions adapters.
+Use explicit OpenAI-compatible embedding transport at
+https://opencode.ai/inference/go/openai/v1 and the TypeSafe adapter at
+https://opencode.ai/inference/go/systemone (appends /v1/systemone).
+The exact auxiliary aliases are exempt from the session requirement;
+chat guard and upstream chat routing are unchanged. Existing
+OPENCODE_API_KEY is reused. No additional upstream credentials.
+No automatic Jev routing is enabled: it is not a chat model, and
+the client must support a Decisions or System One endpoint.
+
+Create a restricted virtual key with the three explicit auxiliary
+aliases; never give a client the proxy master key. Add individual aliases
+to existing restricted client keys only if required. Verify the live
+Go catalog at https://opencode.ai/inference/go/v1/models and run the smoke
+test on a staged proxy before merging (main auto-deploys):
+```sh
+python3 apps/litellm/tests/smoke_go_auxiliary.py https://api.s3tupw1zard.dev
+```
+The smoke test performs two small embeddings and one decision request.
+Confirm real response usage and Go Plus billing source against the
+Console. Check /model/info for model modes and rates. Test with restricted
+keys and ensure auxiliary aliases are not usable for chat completions.
+The actual pinned runtime and account have not been tested in this PR.
+
+### Persistent memory and vectors
+
+LiteLLM 1.111.0 already has PostgreSQL-backed /v1/memory CRUD. No new
+database or global memory switch is necessary. Clients must explicitly
+store and retrieve scoped records; this does not extract or inject
+memories automatically. Use a dedicated user/team identity and
+project-prefixed keys; test isolation. Never persist secrets or raw
+session/tool transcripts by default. Retrieved text is untrusted data.
+
+For private semantic storage, Doco-CD deploys Qdrant in the separate
+agent-vectors stack. Provision /qdrant/QDRANT_API_KEY in Infisical prod
+before merging; see [memory/README.md](memory/README.md).
+No automatic RAG, semantic response caching or prompt injection is enabled.
+This preserves Go prompt caching and prevents unintended cross-project
+retrieval. No existing database changes.
+
+References:
+- https://opencode.ai/docs/console/go/
+- https://opencode.ai/docs/console/api/inference/
+- https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/llms/typesafe/decisions/transformation.py
+- https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/proxy/memory/memory_endpoints.py

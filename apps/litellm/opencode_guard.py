@@ -5,6 +5,12 @@ from fastapi import HTTPException
 from litellm.integrations.custom_logger import CustomLogger
 
 
+# The auxiliary APIs explicitly do not require conversation affinity.
+_AUXILIARY_MODELS = {
+    "go-qwen3-embedding-8b", "go-text-embedding-3-small", "go-jev-1.14",
+}
+
+
 def _session_header(headers):
     # OpenCode's affinity can intentionally be shared by related sessions.
     # An explicitly supplied LiteLLM conversation header is a fallback,
@@ -19,6 +25,11 @@ class OpenCodeGuard(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         model = str(data.get("model", ""))
         if not model.startswith(("go-", "opencode_go/")):
+            return data
+        if model in _AUXILIARY_MODELS:
+            # Do not forward arbitrary caller-supplied upstream headers or
+            # credentials, even for calls without a session.
+            data["extra_headers"] = {}
             return data
         request = data.get("proxy_server_request") or {}
         headers = {str(k).lower(): str(v) for k, v in (request.get("headers") or {}).items()}
