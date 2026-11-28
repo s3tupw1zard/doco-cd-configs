@@ -60,7 +60,8 @@ def parse_stream(raw):
     """Collect only the first choice and final usage; do not log content."""
     content, reasoning = [], []
     usage = None
-    go = None
+    go = {}
+    go_sources = set()
     finished = False
     for line in raw.decode("utf-8").splitlines():
         if not line.startswith("data:"):
@@ -73,8 +74,12 @@ def parse_stream(raw):
             raise SystemExit("Streaming error; stopped without printing provider body")
         if event.get("usage") is not None:
             usage = event["usage"]
-        if event.get("opencode") is not None:
-            go = event["opencode"]
+            if isinstance(usage.get("opencode"), dict):
+                go.update(usage["opencode"])
+                go_sources.add("usage.opencode")
+        if isinstance(event.get("opencode"), dict):
+            go.update(event["opencode"])
+            go_sources.add("opencode")
         for choice in event.get("choices", []):
             if choice.get("index", 0) != 0:
                 continue
@@ -90,7 +95,8 @@ def parse_stream(raw):
     message = {"role": "assistant", "content": "".join(content)}
     if reasoning:
         message["reasoning_content"] = "".join(reasoning)
-    return {"choices": [{"message": message}], "usage": usage, "opencode": go}
+    return {"choices": [{"message": message}], "usage": usage,
+            "opencode": go, "_diagnostic_go_sources": sorted(go_sources)}
 
 
 def metadata_check(base, key):
@@ -120,11 +126,17 @@ def metric(response):
     cached = details.get("cached_tokens", usage.get("prompt_cache_hit_tokens"))
     if total is not None and cached is not None and not 0 <= cached <= total:
         raise SystemExit("Inconsistent cache usage; check raw provider accounting locally")
-    go = usage.get("opencode") or response.get("opencode") or {}
+    go = {**(response.get("opencode") or {}), **(usage.get("opencode") or {})}
+    sources = response.get("_diagnostic_go_sources")
+    if sources is None:
+        sources = [name for name, value in (("usage.opencode", usage.get("opencode")),
+                   ("opencode", response.get("opencode"))) if isinstance(value, dict)]
     return {"input_tokens": total, "cached_tokens": cached,
             "cache_hit_pct": round(100 * cached / total, 2) if total and cached is not None else None,
             "output_tokens": usage.get("completion_tokens"),
             "reasoning_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
+            "usage_cost": usage.get("cost") if isinstance(usage.get("cost"), (int, float)) else None,
+            "go_metadata_sources": sources,
             "list_cost": go.get("list_cost") if isinstance(go.get("list_cost"), (int, float)) else None,
             "allowance": go.get("allowance") if isinstance(go.get("allowance"), (int, float)) else None}
 
