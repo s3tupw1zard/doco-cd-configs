@@ -45,6 +45,22 @@ def _proxy_sets_provider(call_type):
     return name.startswith("avideo_") or "_skill" in name or "container" in name
 
 
+# A client must not switch off message redaction. LiteLLM 1.111.0 drops this
+# header itself unless a key or team sets allow_client_message_redaction_opt_out.
+_REDACTION_OPT_OUT_HEADER = "litellm-disable-message-redaction"
+
+
+def _strip_redaction_opt_out(data):
+    # Redaction reads metadata.headers. Change the dicts in place: LiteLLM's
+    # logging object can already hold references to them.
+    for name in ("metadata", "litellm_metadata", "proxy_server_request"):
+        container = data.get(name)
+        headers = container.get("headers") if isinstance(container, dict) else None
+        if isinstance(headers, dict):
+            for key in [k for k in headers if str(k).lower() == _REDACTION_OPT_OUT_HEADER]:
+                del headers[key]
+
+
 def _named_models(model):
     # The proxy accepts "a,b" (and authorises each list entry) and fans a chat
     # request out to every name, so each part has to be checked on its own.
@@ -136,6 +152,7 @@ def _session_header(headers):
 
 class OpenCodeGuard(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+        _strip_redaction_opt_out(data)
         # Every model, not only Go. Without a model no deployment key can be
         # picked, which is the only case left open for the routes above.
         if data.get(_PROVIDER_FIELD) is not None and (

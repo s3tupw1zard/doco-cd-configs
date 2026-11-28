@@ -331,6 +331,27 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(untouched["extra_headers"],
                          {"Authorization": "client-secret", "Cookie": "secret"})
 
+    def test_redaction_opt_out_header_stripped(self):
+        name = "litellm-disable-message-redaction"
+        chat = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
+        cases = [("go-glm-5.3", "acompletion"), ("chat-gpt-6-luna", "acompletion"),
+                 ("go-glm-5.3", "aresponses"), ("go-glm-5.3", "anthropic_messages")]
+        cases += [(model, call_type) for model, call_types in AUXILIARY_CALLS.items()
+                  for call_type in call_types]
+        for model, call_type in cases:
+            for header in (name, "LiteLLM-Disable-Message-Redaction"):
+                with self.subTest(model=model, call_type=call_type, header=header):
+                    metadata = {"headers": {header: "true", "x-kept": "1"}}
+                    litellm_metadata = {"headers": {header: "true"}}
+                    inbound = {**chat, header: "true"}
+                    data = self.request(inbound, model, call_type, metadata=metadata,
+                                        litellm_metadata=litellm_metadata)
+                    # Stripped in place, without rejecting the request.
+                    self.assertEqual(metadata, {"headers": {"x-kept": "1"}})
+                    self.assertIs(data["metadata"], metadata)
+                    self.assertEqual(litellm_metadata, {"headers": {}})
+                    self.assertEqual(inbound, chat)
+
     def test_typesafe_header_prefix_not_forwarded(self):
         # LiteLLM 1.111.0 copies client headers starting with
         # "typesafe-danger-zone-" into provider_specific_header before the hook.

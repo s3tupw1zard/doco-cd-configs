@@ -146,6 +146,12 @@ inside router_settings_override) is rejected with 400 on every request, and
 auxiliary requests lose all client fallbacks. If the model or a fallback
 target is a go-* name, a fallback entry setting api_key, api_base, base_url,
 extra_headers, headers or provider_specific_header is rejected with 400.
+
+Prompt and embedding input text is not stored in the spend database
+(store_prompts_in_spend_logs: false), and the guard removes the client header
+litellm-disable-message-redaction. Request metadata such as IP address or user
+email is still logged.
+
 For every model, custom_llm_provider is rejected with 400, at top level and in
 fallback entries, because it sends a server-side key to another provider's
 endpoint. Only skills, containers and video routes without a model keep it,
