@@ -135,7 +135,8 @@ Use explicit OpenAI-compatible embedding transport at
 https://opencode.ai/inference/go/openai/v1 and the TypeSafe adapter at
 https://opencode.ai/inference/go/systemone (appends /v1/systemone).
 The exact auxiliary aliases are exempt from the session requirement;
-chat guard and upstream chat routing are unchanged. Each auxiliary alias
+upstream chat routing is unchanged. The chat guard now also applies to a
+comma-separated model list with any go-* name. Each auxiliary alias
 serves only its own API: embeddings for the two embedding aliases,
 /v1/decisions or /v1/systemone for Jev. Other endpoints, including chat,
 are rejected with 400, as is any comma-separated or list model value which
