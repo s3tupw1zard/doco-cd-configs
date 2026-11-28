@@ -131,6 +131,9 @@ general_settings:
   disable_env_credential_login: true
   store_model_in_db: true
   store_prompts_in_spend_logs: true
+  # The host is publicly routed: require a key for the skill marketplace and
+  # keep the unauthenticated /public/skill_hub list empty.
+  claude_code_marketplace_auth_required: true
 litellm_settings:
   callbacks:
     - opencode_guard.proxy_handler_instance
