@@ -67,6 +67,7 @@ model_list:
       model: openai/qwen3-embedding-8b
       api_base: https://opencode.ai/inference/go/openai/v1
       api_key: os.environ/OPENCODE_API_KEY
+      allowed_openai_params: [dimensions]
     model_info:
       mode: embedding
       max_input_tokens: 32768
@@ -89,6 +90,7 @@ model_list:
       api_key: os.environ/OPENCODE_API_KEY
     model_info:
       mode: evaluation
+      max_input_tokens: 64000
       input_cost_per_token: 0.000000042
       output_cost_per_token: 0
   - model_name: chat-glm-5.3-flash
