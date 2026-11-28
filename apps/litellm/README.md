@@ -311,3 +311,77 @@ Sources:
 - https://github.com/anomalyco/opencode/issues/63935
 - https://github.com/anomalyco/opencode/issues/50258
 - https://docs.litellm.ai/release_notes/v1.112.0rc1/v1-112-0-rc-1
+
+
+### Observed live baseline (2026-11-28, devnode)
+
+User-run six-call non-streaming comparison on the deployed proxy:
+
+| Round | Direct input / cached | Proxy input / cached | Direct hit | Proxy hit |
+| --- | ---: | ---: | ---: | ---: |
+| 1 (cold) | 3268 / 0 | 3269 / 0 | 0% | 0% |
+| 2 | 3281 / 3200 | 3282 / 3200 | 97.53% | 97.50% |
+| 3 | 3294 / 3200 | 3295 / 3200 | 97.15% | 97.12% |
+
+Warm aggregate: 6400 / 6575 direct, 6400 / 6577 proxy; approximately
+0.03 percentage points apart. All six reported allowance/list_cost
+ratios are 1.2; this is an observation, not a billing rule to hardcode.
+The lane-specific synthetic prefix differs, so the one-token difference
+cannot be attributed to proxy transformation. The result confirms cache
+reads through the deployed proxy for this workload, not full production
+request parity. No change to session guard, routing, cache keys, TTL or
+reasoning transport is justified by this baseline. The DeepSeek YAML now
+explicitly advertises supports_prompt_caching as model metadata; this
+does not turn on a response cache or increase upstream hits.
+
+### Next diagnostic: streaming and larger input
+
+```sh
+python3 apps/litellm/tests/check_go_cache_live.py \
+  https://api.s3tupw1zard.dev --compare --stream
+# Optional separate run; six calls with tenfold synthetic input:
+python3 apps/litellm/tests/check_go_cache_live.py \
+  https://api.s3tupw1zard.dev --compare --stream --long-prefix
+```
+
+The script requests SSE usage, reconstructs the assistant content and
+reasoning for the next turn in memory, and prints warm token-weighted
+cache rates per lane. Missing final usage/finish reason is reported as
+a diagnostic failure, not a zero hit rate. It never writes raw prompts
+or reasoning. A long prefix does not simulate a long-lived agent session
+or parallel tool execution; test those separately. The updated streaming
+mode still requires live validation.
+
+### OpenCode v2 client-side configuration
+
+The native Go-specific models.dev record declares
+`compatibility = { reasoning_field = "reasoning_content" }`. OpenCode
+documents that custom model entries may otherwise use generic capability
+fallbacks. Merge the following into the existing custom provider's
+`models.go-deepseek-v4.1-flash` entry in the effective OpenCode JSONC;
+do not replace the provider, credentials, context limits, or agent
+settings. Check the OpenChamber effective model configuration first.
+
+```jsonc
+{
+  "compatibility": {
+    "reasoningField": "reasoning_content",
+    "requireReasoning": true,
+    "maxTokensField": "max_tokens",
+    "streamUsage": true
+  }
+}
+```
+
+These settings align the client wire format with DeepSeek's documented
+reasoning field, required prior reasoning behavior, output limit field
+and usage reporting. They are not a server-side cache fix. Do not set
+supportsPromptCacheKey, cacheFormat, or cache TTL on this model merely
+to try to improve the hit rate: the successful baseline uses session
+affinity and no explicit prompt cache key. Preserve the user's existing
+context and compaction budget for the initial comparison. Compare real
+single-agent runs before testing concurrent Leads and plugin effects.
+
+Sources:
+- https://github.com/anomalyco/models.dev/blob/dev/providers/opencode-go/models/deepseek-v4.1-flash.toml
+- https://opencode.ai/docs/models/
