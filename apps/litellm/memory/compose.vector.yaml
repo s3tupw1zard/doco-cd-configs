@@ -1,0 +1,15 @@
+# Opt-in vector store, not registered in Doco-CD.
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.2
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?required}
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    labels:
+      traefik.enable: "false"
+volumes:
+  qdrant-data:

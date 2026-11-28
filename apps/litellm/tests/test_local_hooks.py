@@ -71,6 +71,16 @@ class GuardTests(unittest.TestCase):
                 self.request(headers)
             self.assertEqual(error.exception.status_code, 400)
 
+    def test_auxiliary_without_session(self):
+        for model in (
+            "go-qwen3-embedding-8b",
+            "go-text-embedding-3-small",
+            "go-jev-1.14",
+        ):
+            with self.subTest(model=model):
+                data = self.request({}, model)
+                self.assertEqual(data["extra_headers"], {})
+
     def test_native_prefix(self):
         with self.assertRaises(HTTPException):
             self.request({"user-agent": "opencode/2.3.2"}, "opencode_go/glm-5.3")
