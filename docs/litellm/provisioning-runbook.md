@@ -9,19 +9,21 @@ placeholders. Never commit real values.
 
 ## 0. Basis and status
 
-Written against `main` @ `9159601` and these unmerged pull requests:
+Written against `main` @ `b77417c` and these unmerged pull requests:
 
 |Source|State when written|Provides|
 |---|---|---|
-|#1347 @ `c59b523`|open|Qdrant teardown, stage 1 (arms Doco-CD destruction)|
-|#1352 @ `eb03d27`|draft, based on #1347's branch|Qdrant teardown, stage 2 (removes the stack entry)|
 |#1348 @ `e78c3db`|draft|Auxiliary alias guard, restricted-key recipe, marketplace auth, prompt storage off|
 |#1349 @ `df02007`|draft|`docs/litellm/agent-api-contracts.md`|
-|#1350 @ `b0a0ad8`|draft|Milvus stack, `apps/litellm/vector/` (guide, `admin.sh`), `/milvus` secrets|
+|#1350 @ `a9b37f4`|draft|Milvus stack, `apps/litellm/vector/` (guide, `admin.sh`), `/milvus` secrets|
+
+The Qdrant teardown is already merged: #1347, #1352 and #1353 are on `main`.
+`apps/litellm/memory/`, the `litellm-vector` stack entry and its teardown notes
+are gone. Only the Infisical cleanup remains (section 4).
 
 `apps/litellm/vector/`, the `milvus` generator and the `/milvus` entries **do not
-exist on `main` until #1350 is merged**. Re-check this runbook if any of these
-pull requests changes.
+exist on `main` until #1350 is merged**. Re-check this runbook if any of the
+remaining pull requests changes.
 
 Evidence labels used below:
 
@@ -80,9 +82,11 @@ Rules:
 |`litellm_codesearch_rw`|`milvus-codesearch-rw`|Search, Query, Insert, Upsert|
 |`litellm_codesearch_ro`|`milvus-codesearch-ro`|Search, Query|
 
-Neither may delete entities, or create, change or drop collections. Both also get
-what Milvus's `public` role gives every user (describe collections, list aliases,
-index details, manage their own user). `[PR #1350]`
+Neither may delete entities, or create, change or drop collections. Both get more
+than the table shows: read-only metadata access through the built-in `public`
+role, and inherent rights over their own user. The exact `public` set
+(`DescribeCollection`, `ListAliases`, `IndexDetail`) is `[unverified]` for
+v2.6.27 and is not a pass/fail criterion of the gate. `[PR #1350]`
 
 ### Autolearn
 
@@ -241,29 +245,33 @@ variable names and the consumer folder names are `[proposed]`.
   including the one on `/litellm`, reaches `/litellm/agents` or its subfolders.
   If it cannot be excluded, stop and store no key. `[unverified]`
 
-### 2.4 Removed with Qdrant `[PR #1347]`
+### 2.4 Removed with Qdrant `[repo]`
 
-`QDRANT_API_KEY`, its generator case and its bootstrap entry. The Infisical value
-is deleted only after stage 2 (section 4).
+`QDRANT_API_KEY`, its generator case and its bootstrap entry, together with
+`apps/litellm/memory/` and the `litellm-vector` stack entry. All of this is
+already on `main` (#1347, #1352, #1353); only the Infisical values remain to be
+deleted (section 4).
 
 ## 3. Sequence and gates
 
-Merge order: **#1348, then #1350, then #1347** (then #1352). Do not start a step
-before the previous gate passes. Merging to `main` deploys automatically.
+Merge order: **#1348, then #1350**. The Qdrant teardown (#1347, #1352, #1353) is
+already merged. Do not start a step before the previous gate passes. Merging to
+`main` deploys automatically.
 
 |Step|Action|Gate to continue|
 |---|---|---|
 |1|Test #1348 on staging, merge it|Deployed and healthy; prompt storage off; count of old content rows reported|
 |2|Network, secrets, host capacity (**before** merging #1350)|All three confirmed|
 |3|Rebase and merge #1350; Doco-CD deploys|All containers healthy; no keys, no aliases yet|
-|4|`admin.sh init`|Both Milvus users ready|
+|4|`admin.sh init` twice|Both runs exit 0; both Milvus users ready|
 |5|Go-live gate: prove RBAC directly against Milvus|Every forbidden operation rejected|
 |6|Create real collection, grant, register via `/v1/indexes`|Alias listed|
 |7|Spend logs off, issue keys|Key properties match section 1|
 |8|Smoke tests and spend-log check|All pass|
 |9|Enable Autolearn and Codesearch live||
 
-#1347 and #1352 (Qdrant teardown) follow #1350, see section 4.
+The Qdrant teardown already landed on `main` before #1350; only its Infisical
+cleanup remains (section 4).
 
 ### Rebasing and conflicts
 
@@ -274,19 +282,15 @@ The branch with the conflicts is always edited by the work session that owns the
 2. The Milvus session rebases `feature/milvus-vector-backend` onto `main` and
    resolves the conflicts.
 3. Merge #1350.
-4. The Qdrant session rebases `feature/remove-qdrant-vector`, then
-   `feature/remove-litellm-vector-stack` (use `git rebase --onto` where the base
-   was squash-merged).
 
-- Conflicts found with `git merge-tree` on the commits in section 0:
-  - #1348 with #1350: `apps/litellm/compose.litellm.yaml`.
-  - #1350 with #1347 and with #1352: `README.md`,
-    `scripts/bootstrap-infisical.py`, `scripts/generate-secrets.sh`. Keep
-    `milvus`, drop `qdrant`.
-  - #1348 with #1347 and #1352: none.
-- `config-revision` after #1348 and #1350 is **one combined value**, for example
-  `go-auxiliary-v2-milvus-vector-v1` `[proposed]`. Keeping either side's value
-  alone can leave the LiteLLM container with stale configuration.
+- Conflict found with `git merge-tree` on the commits in section 0:
+  #1348 with #1350 in `apps/litellm/compose.litellm.yaml`. The Qdrant branches
+  are merged and no longer rebase.
+- `config-revision` after #1348 and #1350 is **one combined value**. `main`
+  carries `go-auxiliary-v1` and #1350 carries `go-aux-milvus-v1`; the resolved
+  value must differ from both so that the LiteLLM container is recreated with
+  the new configuration. `[proposed]` Keeping either side's value alone can
+  leave the container with stale configuration.
 
 ### Step 1: #1348
 
@@ -350,17 +354,21 @@ Merge #1350. Doco-CD polls `main` every 300 seconds. `[repo]` Do not start a
 second Compose project by hand. **Issue no virtual key with Milvus index
 permissions and register no index alias until step 5 has passed.** `[PR #1350]`
 
-### Step 4: initialise Milvus users
+### Step 4: initialise Milvus users (run twice)
 
 On the Docker host, from an up-to-date checkout of `main`:
 
 ```sh
 bash apps/litellm/vector/admin.sh init
+bash apps/litellm/vector/admin.sh init   # second run must exit 0 as well
 ```
 
 `init` reads the user passwords from the running `litellm` container and the root
-password from the `milvus` container. It is safe to repeat and never changes the
-password of an existing user. `[PR #1350]` Never run it from an agent host.
+password from the `milvus` container. It creates missing roles and users and
+never changes the password of an existing user. It sends `users/grant_role` on
+every run; whether Milvus 2.6.27 accepts re-granting an existing role as success
+is `[unverified]`, so the second run is part of the gate. `[PR #1350]` Never run
+it from an agent host.
 
 ### Step 5: go-live gate (RBAC directly against Milvus)
 
@@ -545,42 +553,36 @@ exist can only be checked in Infisical.
 - No Autolearn, Codesearch or approver workload gets read access to `/litellm`
   itself or to `/milvus`; each reads only its own path from section 2.3.
 
-### Qdrant teardown (two stages) `[PR #1347]` `[PR #1352]`
+### Qdrant cleanup (teardown already merged) `[repo]`
 
-1. **Merge #1347** (after #1350, rebased). It keeps the `litellm-vector` stack
-   entry with `destroy` enabled, so on the next deployment Doco-CD **destroys that
-   stack's containers, volumes and images**. This is operator-approved for this
-   stack only; it holds no data.
-2. Confirm the teardown and check the Doco-CD logs for the destroy stage:
+#1347, #1352 and #1353 are merged on `main` @ `b77417c`: the `litellm-vector`
+stack entry, its `destroy` block, the Qdrant generator/bootstrap entries,
+`apps/litellm/memory/` and the teardown notes are gone. Nothing of the teardown
+remains to merge or to arm.
 
-   |Command|Expected|
-   |---|---|
-   |`docker ps -a --filter name=qdrant`|no container|
-   |`docker volume ls`|no `litellm-vector_qdrant-data`|
-   |`docker images qdrant/qdrant`|no image|
+The remaining operator work is the Infisical cleanup, coordinated with the owner
+of the Qdrant pull requests:
 
-   Doco-CD only considers running containers. If the Qdrant container is already
-   stopped at the destroy run, it reports `nothing to destroy` and volume and
-   image remain. Then either start the container once and wait for the next poll,
-   or run `docker compose -p litellm-vector down -v --rmi all` manually (this
-   stack only), and repeat the checks. `[PR #1347]`
-
-3. **Only then merge #1352** (retarget it to `main` if that did not happen
-   automatically). It removes the stack entry and `apps/litellm/memory/`.
-4. Only then clean up Infisical, coordinated with the owner of the Qdrant pull
-   requests. Do it earlier and stage 1 cannot read its secret.
-
-The repository names **two** Qdrant paths; check both:
-
-|Path|Named in|Action after stage 2|
+|Path|Named in before the teardown|Action|
 |---|---|---|
-|`/litellm/qdrant/QDRANT_API_KEY`|`.doco-cd.main-devnode.yaml` (what Doco-CD reads)|delete the secret and folder|
-|`/qdrant/QDRANT_API_KEY`|root README, `apps/litellm/README.md`, memory README, `bootstrap-infisical.py` on `main`|delete if present; revoke Doco-CD read access to `/qdrant`|
+|`/litellm/qdrant/QDRANT_API_KEY`|`.doco-cd.main-devnode.yaml` (what Doco-CD read)|delete the secret and folder|
+|`/qdrant/QDRANT_API_KEY`|root README, `apps/litellm/README.md`, `bootstrap-infisical.py`|delete if present|
 
-If Doco-CD has a separate grant on `/litellm/qdrant`, revoke it as well.
+Revoke Doco-CD's read access to `/qdrant` and, if a separate grant on
+`/litellm/qdrant` exists, to that path as well. Then confirm on the host that no
+`qdrant` container, `litellm-vector_qdrant-data` volume or `qdrant/qdrant` image
+is left:
 
-Note: #1347's description names #1348 as its follow-up pull request. That is
-wrong; the follow-up is **#1352**. The correction belongs to the Qdrant session.
+|Command|Expected|
+|---|---|
+|`docker ps -a --filter name=qdrant`|no container|
+|`docker volume ls`|no `litellm-vector_qdrant-data`|
+|`docker images qdrant/qdrant`|no image|
+
+Doco-CD only considers running containers, so a stopped Qdrant container may
+have survived the destroy stage. If anything is left, run
+`docker compose -p litellm-vector down -v --rmi all` manually (this stack only)
+before deleting the secrets.
 
 ## 5. Checks per step
 
@@ -588,7 +590,7 @@ wrong; the follow-up is **#1352**. The correction belongs to the Qdrant session.
 
 |What|How|
 |---|---|
-|#1347: 11 tests pass|Reported in the PR; not re-run for this runbook|
+|#1347 (merged): 11 tests pass|Reported in the PR; not re-run for this runbook|
 |#1348: 28 tests pass; guard behaviour against a local proxy and mock upstream|Reported in the PR; not re-run|
 |#1350: 29 offline tests pass, including `docker compose config`|Reported in the PR; not re-run|
 |Merge conflicts in section 3|`git merge-tree`, run for this runbook|
@@ -639,8 +641,11 @@ docker exec milvus curl -sS -H 'Content-Type: application/json' -H 'Authorizatio
 
 ### 5.4 `admin.sh init`
 
-Expected output: `Ready: litellm_codesearch_rw` and
-`Ready: litellm_codesearch_ro`. A second run succeeds as well.
+Expected output on each of the two runs: `Ready: litellm_codesearch_rw` and
+`Ready: litellm_codesearch_ro`, exit code 0 twice. The second run is
+`[unverified]` until run live: the offline tests mock `users/grant_role`, so they
+do not prove that Milvus 2.6.27 accepts a re-grant. A non-zero exit from the
+second run blocks the gate.
 
 ### 5.5 RBAC calls
 
