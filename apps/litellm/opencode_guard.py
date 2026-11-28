@@ -137,9 +137,10 @@ class OpenCodeGuard(CustomLogger):
         targets = list(_client_fallback_targets(data))
         if any(name in _AUXILIARY_MODELS for name in targets):
             raise HTTPException(400, _WRONG_ENDPOINT)
-        model = str(requested)
-        # A comma list fans out to every name: one Go name makes it Go traffic.
-        names = _named_models(model) if "," in model else [model]
+        # A comma or JSON list can name several models: one Go name makes the
+        # request Go traffic. Auxiliary aliases only get here as the exact string.
+        names = _named_models(requested)
+        model = requested if isinstance(requested, str) else ""
         # Go chat traffic, as primary or as retry target. Auxiliary requests
         # lose all client fallbacks below instead.
         if model not in _AUXILIARY_MODELS and (_is_go(names) or _is_go(targets)):

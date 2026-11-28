@@ -276,6 +276,21 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(untouched["extra_headers"],
                          {"Authorization": "client-secret", "Cookie": "secret"})
 
+    def test_model_list_with_go_name_uses_chat_guard(self):
+        for model in (["chat-x", "go-glm-5.3"], ("opencode_go/glm-5.3",),
+                      ["chat-x", "chat-y,go-glm-5.3"], ["go-glm-5.3"]):
+            with self.subTest(model=model):
+                with self.assertRaises(HTTPException) as error:
+                    self.request({"user-agent": "opencode/2.3.2"}, model)
+                self.assertEqual(error.exception.status_code, 400)
+                data = self.request(
+                    {"user-agent": "opencode/2.3.2", "x-opencode-session": "s1"}, model)
+                self.assertEqual(data["extra_headers"], {
+                    "User-Agent": "opencode/2.3.2", "x-opencode-session": "s1"})
+        untouched = self.request({}, ["chat-x", "chat-gpt-6-luna"])
+        self.assertEqual(untouched["extra_headers"],
+                         {"Authorization": "client-secret", "Cookie": "secret"})
+
     def test_typesafe_header_prefix_not_forwarded(self):
         # LiteLLM 1.111.0 copies client headers starting with
         # "typesafe-danger-zone-" into provider_specific_header before the hook.
