@@ -36,6 +36,17 @@ force_image_pull: false
 external_secrets:
   CRAWL4AI_API_TOKEN: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/crawl4ai/CRAWL4AI_API_TOKEN
 ---
+name: milvus
+working_dir: apps/litellm/vector
+compose_files:
+  - compose.milvus.yaml
+remove_orphans: false
+force_image_pull: false
+external_secrets:
+  MILVUS_ROOT_PASSWORD: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/milvus/MILVUS_ROOT_PASSWORD
+  MILVUS_MINIO_ACCESS_KEY: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/milvus/MILVUS_MINIO_ACCESS_KEY
+  MILVUS_MINIO_SECRET_KEY: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/milvus/MILVUS_MINIO_SECRET_KEY
+---
 name: litellm
 working_dir: apps/litellm
 compose_files:
@@ -58,6 +69,8 @@ external_secrets:
   SEARXNG_API_BASE: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/litellm/SEARXNG_API_BASE
   UI_USERNAME: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/litellm/UI_USERNAME
   UI_PASSWORD: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/litellm/UI_PASSWORD
+  MILVUS_CODESEARCH_RW_PASSWORD: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/milvus/MILVUS_CODESEARCH_RW_PASSWORD
+  MILVUS_CODESEARCH_RO_PASSWORD: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/milvus/MILVUS_CODESEARCH_RO_PASSWORD
 ---
 name: litellm-vector
 working_dir: apps/litellm/memory

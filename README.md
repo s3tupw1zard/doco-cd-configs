@@ -5,7 +5,7 @@
 Active targets: `main-devnode` (applications and updater) and `updater-devnode` (main controller only). Previous targets and retired apps are preserved in `archive/`. Archiving repository files does not stop containers; review existing deployments before switching targets. Never run down -v to migrate.
 
 ### Infisical
-Create folders in the new Production environment: /searxng, /crawl4ai, /litellm, /qdrant, /morphic and /doco-cd. The new project UUID is 249698ea-20b9-43f5-9066-95a0af265dac; the environment slug is prod. Grant the Doco-CD machine identity read access only to the needed folders. Bootstrap Doco-CD manually using apps/doco-cd/compose.main-devnode.yaml and SECRET_PROVIDER_SITE_URL, SECRET_PROVIDER_CLIENT_ID, SECRET_PROVIDER_CLIENT_SECRET from the new identity. Do not commit the bootstrap environment. Verify container DNS can resolve the Infisical host.
+Create folders in the new Production environment: /searxng, /crawl4ai, /litellm, /qdrant, /milvus, /morphic and /doco-cd. The new project UUID is 249698ea-20b9-43f5-9066-95a0af265dac; the environment slug is prod. Grant the Doco-CD machine identity read access only to the needed folders. Bootstrap Doco-CD manually using apps/doco-cd/compose.main-devnode.yaml and SECRET_PROVIDER_SITE_URL, SECRET_PROVIDER_CLIENT_ID, SECRET_PROVIDER_CLIENT_SECRET from the new identity. Do not commit the bootstrap environment. Verify container DNS can resolve the Infisical host.
 
 Generate once per new app, in a private terminal, and paste the output into the matching Infisical folder:
 
@@ -58,3 +58,5 @@ As of 2026-11-28 PostgreSQL 16 and 17 are supported until 2028-11-09 and 2029-11
 Docker service DNS names are fixed inside each Compose project (postgres, valkey, socket-proxy); do not store them as secrets. LiteLLM and Morphic use the existing HTTPS SearXNG subdomain; Morphic uses the HTTPS LiteLLM subdomain. Ensure DNS and TLS from containers work. Existing /litellm/SEARXNG_API_BASE must be updated manually to https://search.s3tupw1zard.dev, because provisioning never overwrites values. Crawl4AI retains host loopback and is reachable from Morphic on the dedicated morphic-crawler network. Create that network before merging. Morphic uses its own PostgreSQL/Valkey. See each app README for activation prerequisites.
 
 Qdrant is registered as the separate `agent-vectors` stack. Before merging, provision `/qdrant/QDRANT_API_KEY` in Infisical prod and grant Doco-CD read access. Generate `KEY=value` with `bash scripts/generate-secrets.sh qdrant`, or use the create-only Infisical bootstrap with `bash scripts/generate-secrets.sh --infisical qdrant --apply`. See `apps/litellm/memory/README.md`. Only host loopback access is enabled; no automatic agent memory integration.
+
+Milvus is registered as the `milvus` stack. Before merging, create the internal `milvus-api` network and the `/milvus` secrets; the `litellm` stack depends on both. See `apps/litellm/vector/README.md`.

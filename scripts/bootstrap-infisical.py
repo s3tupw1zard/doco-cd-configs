@@ -16,6 +16,7 @@ GENERATED = {
     "searxng": {"SEARXNG_SECRET": ""},
     "crawl4ai": {"CRAWL4AI_API_TOKEN": ""},
     "qdrant": {"QDRANT_API_KEY": ""},
+    "milvus": {"MILVUS_ROOT_PASSWORD": "", "MILVUS_MINIO_ACCESS_KEY": "", "MILVUS_MINIO_SECRET_KEY": "", "MILVUS_CODESEARCH_RW_PASSWORD": "", "MILVUS_CODESEARCH_RO_PASSWORD": ""},
     "litellm": {"LITELLM_MASTER_KEY": "sk-", "LITELLM_SALT_KEY": "sk-", "POSTGRES_PASSWORD": "", "UI_PASSWORD": ""},
     "morphic": {"BETTER_AUTH_SECRET": "", "POSTGRES_PASSWORD": "", "REDIS_PASSWORD": ""},
     "doco-cd": {},

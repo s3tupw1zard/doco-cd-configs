@@ -1,0 +1,95 @@
+# Self-hosted Milvus standalone, deployed by Doco-CD as `milvus`. Based on the
+# official milvus-standalone-docker-compose.yml of Milvus v2.6.27. No host ports:
+# only LiteLLM reaches Milvus, over the internal `milvus-api` network.
+# The external network must exist before deployment, see README.md.
+services:
+  etcd:
+    container_name: milvus-etcd
+    image: quay.io/coreos/etcd:v3.5.25@sha256:52f17f7e56e4f7239f0320dbfcbcc24721163d7d78ae710b466af3254ccf6366
+    restart: unless-stopped
+    command: ["etcd", "-advertise-client-urls=http://etcd:2379", "-listen-client-urls=http://0.0.0.0:2379", "--data-dir=/etcd"]
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    # etcd runs without authentication; its only protection is this network.
+    networks: [backend]
+    volumes:
+      - etcd:/etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    mem_limit: 1g
+    cpus: 1
+
+  minio:
+    container_name: milvus-minio
+    image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z@sha256:1dce27c494a16bae114774f1cec295493f3613142713130c2d22dd5696be6ad3
+    restart: unless-stopped
+    command: ["minio", "server", "/minio_data"]
+    environment:
+      MINIO_ROOT_USER: ${MILVUS_MINIO_ACCESS_KEY:?required}
+      MINIO_ROOT_PASSWORD: ${MILVUS_MINIO_SECRET_KEY:?required}
+    networks: [backend]
+    volumes:
+      - minio:/minio_data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    mem_limit: 2g
+    cpus: 1
+
+  milvus:
+    container_name: milvus
+    image: milvusdb/milvus:v2.6.27@sha256:396499822afda0f4cc95190df016370a73e6c977fd9a4e71db23d5d21ab178da
+    restart: unless-stopped
+    command: ["milvus", "run", "standalone"]
+    # As in the official compose file.
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+      MINIO_ACCESS_KEY_ID: ${MILVUS_MINIO_ACCESS_KEY:?required}
+      MINIO_SECRET_ACCESS_KEY: ${MILVUS_MINIO_SECRET_KEY:?required}
+      MQ_TYPE: woodpecker
+      COMMON_SECURITY_AUTHORIZATIONENABLED: "true"
+      # Applied only when the metadata store is first initialised.
+      COMMON_SECURITY_DEFAULTROOTPASSWORD: ${MILVUS_ROOT_PASSWORD:?required}
+      # Port 9091 serves only metrics and probes.
+      COMMON_SECURITY_MANAGEMENTMETRICSONLY: "true"
+    networks: [api, backend]
+    volumes:
+      - milvus:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      start_period: 90s
+      timeout: 20s
+      retries: 3
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    mem_limit: 8g
+    cpus: 4
+    labels:
+      traefik.enable: "false"
+
+volumes:
+  etcd:
+  minio:
+  milvus:
+
+networks:
+  api:
+    name: milvus-api
+    external: true
+  backend:
+    internal: true

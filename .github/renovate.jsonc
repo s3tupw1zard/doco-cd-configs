@@ -146,6 +146,39 @@
       ]
     },
     {
+      "description": "Milvus stack: etcd stays on the release line of the official Milvus compose file",
+      "matchFileNames": [
+        "apps/litellm/vector/**"
+      ],
+      "matchPackageNames": [
+        "quay.io/coreos/etcd"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Milvus major upgrades need a planned data migration",
+      "matchFileNames": [
+        "apps/litellm/vector/**"
+      ],
+      "matchPackageNames": [
+        "milvusdb/milvus"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "matchPackageNames": [
+        "milvusdb/minio"
+      ],
+      "versioning": "regex:^RELEASE\\.(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})T\\d{2}-\\d{2}-\\d{2}Z$"
+    },
+    {
       "description": "Never update archived applications",
       "matchFileNames": [
         "archive/**"
