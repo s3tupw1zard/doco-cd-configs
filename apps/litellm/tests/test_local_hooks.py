@@ -151,6 +151,76 @@ class GuardTests(unittest.TestCase):
                 with self.subTest(model=model, call_type=call_type):
                     self.assert_rejected(model, call_type, headers)
 
+    def test_auxiliary_client_fallback_rejected(self):
+        headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
+        aux = "go-text-embedding-3-small"
+        for field in ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks"):
+            for value in (
+                [aux],
+                [{"model": aux}],
+                ["go-glm-5.3", "go-jev-1.14"],
+                ["go-glm-5.3," + aux],
+                [{"model": "go-glm-5.3," + aux}],
+                [{"go-glm-5.3": [aux]}],
+                [{"*": [{"model": aux}]}],
+                [{"go-glm-5.3": [aux], "model": "go-glm-5.3"}],
+                [{"model": "go-glm-5.3", field: [aux]}],
+            ):
+                for fields in ({field: value}, {"router_settings_override": {field: value}}):
+                    for model in ("go-glm-5.3", "chat-gpt-6-luna"):
+                        with self.subTest(model=model, fields=fields), \
+                                self.assertRaises(HTTPException) as error:
+                            self.request(headers, model, **fields)
+                        self.assertEqual(error.exception.status_code, 400)
+                        self.assertEqual(error.exception.detail,
+                                         "This model does not serve this endpoint")
+
+    def test_auxiliary_drops_client_fallbacks(self):
+        # A fallback entry's own parameters override the sanitised request.
+        entry = [{"api_key": "caller-key", "extra_headers": {"X-Client": "1"}}]
+        fields = ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks")
+        for model, call_types in AUXILIARY_CALLS.items():
+            for call_type in call_types:
+                with self.subTest(model=model, call_type=call_type):
+                    override = {"timeout": 5, **{field: entry for field in fields}}
+                    saved = dict(override)
+                    data = self.request({}, model, call_type, router_settings_override=override,
+                                        **{field: entry for field in fields})
+                    for field in fields:
+                        self.assertNotIn(field, data)
+                    self.assertEqual(data["router_settings_override"], {"timeout": 5})
+                    self.assertEqual(override, saved)
+
+    def test_chat_client_fallback_allowed(self):
+        headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
+        message = {"role": "user", "content": "go-jev-1.14"}
+        for field in ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks"):
+            for value in (
+                ["go-glm-5.3-flash"],
+                [{"model": "go-glm-5.3-flash", "messages": [message]}],
+                [{"go-glm-5.3": ["go-glm-5.3-flash"]}],
+                [],
+                None,
+            ):
+                with self.subTest(field=field, value=value):
+                    data = self.request(headers, "go-glm-5.3", **{field: value})
+                    self.assertEqual(data[field], value)
+                    self.assertEqual(data["extra_headers"]["x-opencode-session"], "valid-session")
+
+    def test_comma_list_with_go_name_needs_session(self):
+        for model in ("x,go-glm-5.3", "chat-gpt-6-luna, opencode_go/glm-5.3"):
+            with self.subTest(model=model):
+                with self.assertRaises(HTTPException) as error:
+                    self.request({"user-agent": "opencode/2.3.2"}, model)
+                self.assertEqual(error.exception.status_code, 400)
+                data = self.request(
+                    {"user-agent": "opencode/2.3.2", "x-opencode-session": "s1"}, model)
+                self.assertEqual(data["extra_headers"], {
+                    "User-Agent": "opencode/2.3.2", "x-opencode-session": "s1"})
+        untouched = self.request({}, "x,chat-gpt-6-luna")
+        self.assertEqual(untouched["extra_headers"],
+                         {"Authorization": "client-secret", "Cookie": "secret"})
+
     def test_typesafe_header_prefix_not_forwarded(self):
         # LiteLLM 1.111.0 copies client headers starting with
         # "typesafe-danger-zone-" into provider_specific_header before the hook.

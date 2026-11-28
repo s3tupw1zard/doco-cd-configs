@@ -139,9 +139,10 @@ chat guard and upstream chat routing are unchanged. Each auxiliary alias
 serves only its own API: embeddings for the two embedding aliases,
 /v1/decisions or /v1/systemone for Jev. Other endpoints, including chat,
 are rejected with 400, as is any comma-separated or list model value which
-contains an auxiliary alias. Known gap: the guard does not inspect a
-client-supplied fallbacks list, so a failing chat request can still fall
-back to an auxiliary alias. The guard removes caller-supplied api_key, headers,
+contains an auxiliary alias. A client fallback target naming an auxiliary
+alias (fallbacks, context_window_fallbacks, content_policy_fallbacks, also
+inside router_settings_override) is rejected with 400 on every request, and
+auxiliary requests lose all client fallbacks. The guard removes caller-supplied api_key, headers,
 extra_body and provider_specific_header and sends the fixed User-Agent
 litellm-auxiliary/1.0. The Qwen alias additionally accepts the dimensions
 parameter. Existing

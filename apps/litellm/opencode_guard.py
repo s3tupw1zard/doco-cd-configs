@@ -23,6 +23,9 @@ _AUXILIARY_USER_AGENT = "litellm-auxiliary/1.0"
 
 
 _WRONG_ENDPOINT = "This model does not serve this endpoint"
+# Request fields with which LiteLLM 1.111.0 lets a client choose retry targets,
+# at top level or inside router_settings_override (merged after this hook).
+_FALLBACK_FIELDS = ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks")
 
 
 def _named_models(model):
@@ -30,6 +33,43 @@ def _named_models(model):
     # request out to every name, so each part has to be checked on its own.
     values = model if isinstance(model, (list, tuple)) else (model,)
     return [part.strip() for value in values for part in str(value).split(",")]
+
+
+def _fallback_targets(value):
+    """Yield the model names a client fallback value can route to.
+
+    Entries are a name, {"model": name, ...} or {source: [targets]}, and may
+    nest further fallbacks.
+    """
+    if isinstance(value, str):
+        yield from _named_models(value)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _fallback_targets(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            # Next to "model", only lists can still name targets; messages and
+            # input are request content, as are plain override values.
+            if key == "model" or (key not in ("messages", "input")
+                                  and ("model" not in value or isinstance(item, list))):
+                yield from _fallback_targets(item)
+
+
+def _client_fallback_targets(data):
+    for source in (data, data.get("router_settings_override")):
+        if isinstance(source, dict):
+            for field in _FALLBACK_FIELDS:
+                yield from _fallback_targets(source.get(field))
+
+
+def _drop_client_fallbacks(data):
+    for field in _FALLBACK_FIELDS:
+        data.pop(field, None)
+    override = data.get("router_settings_override")
+    if isinstance(override, dict):
+        # Copy: the object can be the key's or team's saved settings.
+        data["router_settings_override"] = {
+            k: v for k, v in override.items() if k not in _FALLBACK_FIELDS}
 
 
 def _session_header(headers):
@@ -50,8 +90,14 @@ class OpenCodeGuard(CustomLogger):
             name in _AUXILIARY_MODELS for name in _named_models(requested)
         ):
             raise HTTPException(400, _WRONG_ENDPOINT)
+        # A retry would send this request's traffic to the target without
+        # running this hook again, whatever the primary model is.
+        if any(name in _AUXILIARY_MODELS for name in _client_fallback_targets(data)):
+            raise HTTPException(400, _WRONG_ENDPOINT)
         model = str(requested)
-        if not model.startswith(("go-", "opencode_go/")):
+        # A comma list fans out to every name: one Go name makes it Go traffic.
+        names = _named_models(model) if "," in model else [model]
+        if not any(name.startswith(("go-", "opencode_go/")) for name in names):
             return data
         if model in _AUXILIARY_MODELS:
             if call_type not in _AUXILIARY_MODELS[model]:
@@ -60,6 +106,8 @@ class OpenCodeGuard(CustomLogger):
             # credentials, even for calls without a session.
             for field in _CALLER_UPSTREAM_FIELDS:
                 data.pop(field, None)
+            # A fallback entry can set those fields again on the retry.
+            _drop_client_fallbacks(data)
             data["extra_headers"] = {"User-Agent": _AUXILIARY_USER_AGENT}
             return data
         request = data.get("proxy_server_request") or {}
