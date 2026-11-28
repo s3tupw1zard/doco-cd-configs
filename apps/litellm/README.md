@@ -40,7 +40,7 @@ References: https://developers.openai.com/api/docs/models/gpt-6-luna and https:/
 
 The pinned LiteLLM 1.111.0 native provider resolves the upstream protocol from its model catalog. OPENCODE_GO_API_BASE was removed from Compose, Doco-CD and provisioning; the old Infisical entry can be deleted after deployment (not required). Keep the existing OPENCODE_GO_API_KEY. The guard sends the original User-Agent and x-opencode-session (preferred), x-session-affinity or explicitly provided x-litellm-session-id, mapped to x-opencode-session. It never generates session IDs, forwards client credentials, or uses a request/trace ID. The optional x-opencode-client is copied unchanged if valid. OpenCode 2.3.2 already sends affinity headers, including parent/fork affinity. Other clients must provide a truthful client User-Agent and stable caller session header. Go is for coding-agent traffic only; use separate restricted virtual keys for go-* and chat-* models. Keep forward_client_headers_to_llm_api=false.
 
-All eight configured Go IDs are listed in the OpenCode model catalog on 2026-11-28; context/output limits in tokens: DeepSeek V4.1 Flash 1,000,000/384,000; MiMo V2.6 Flash 1,048,576/131,072; GLM 5.3 Flash and GLM 5.3 1,000,000/131,072; Qwen 3.8 Flash 1,000,000/131,072; Qwen 3.7 Plus 1,000,000/65,536; MiniMax M3 and LongCat 2.0 1,000,000/131,072. All list reasoning and tool calling. These are provider maximums, not recommended client context budgets. Do not hard-code reasoning variants, cache rates or protocol overrides; verify them against the provider catalog and the pinned LiteLLM model info. Account privacy/region settings may restrict available models. Keep model selection unchanged. Disable Go Extra Usage in the OpenCode Console if you want a hard subscription-only limit.
+All eight configured Go IDs are listed in the OpenCode model catalog on 2026-11-28; context/output limits in tokens: DeepSeek V4.1 Flash 1,000,000/384,000; MiMo V2.6 Flash 1,048,576/131,072; GLM 5.3 Flash and GLM 5.3 1,000,000/131,072; Qwen 3.8 Flash 1,000,000/131,072; Qwen 3.7 Plus 1,000,000/65,536; MiniMax M3 and LongCat 2.0 1,000,000/131,072. All list reasoning and tool calling. These are provider maximums, not recommended client context budgets. Do not guess reasoning variants, cache rates or protocol overrides; verify them against the provider-specific catalog and the pinned LiteLLM model info. Explicit Go effort declarations below override generic capability defaults. Account privacy/region settings may restrict available models. Keep model selection unchanged. Disable Go Extra Usage in the OpenCode Console if you want a hard subscription-only limit.
 
 After deployment, run a real OpenChamber coding session using a restricted LiteLLM key and the same go-* model for multiple turns. Keep a stable prompt prefix and affinity; inspect the LiteLLM spend log and OpenCode session usage for cached input/read/write tokens, including streaming/tool calls. Compare with a direct Go session using a comparable prefix. Cache hits depend on model, prefix, upstream routing, TTL and compaction; there is no guarantee on every turn. The OpenCode Console remains authoritative for actual subscription quotas. Test missing and invalid session headers with a local mock or a controlled request (must reject before inference). For model metadata from the deployed image:
 ```sh
@@ -74,3 +74,34 @@ docker exec -i -e LITELLM_LOCAL_MODEL_COST_MAP=True -e DO_NOT_TRACK=True -e LITE
 Then test OpenChamber with DeepSeek low/high and verify no UnsupportedParamsError. A mock wire test proves forwarding, not that every effort level has distinct effects for each upstream model. For any native Messages model, inspect its actual supported variants rather than forcing an OpenAI wire parameter onto the Messages endpoint. Existing OpenRouter/OpenAI deployments, pricing, session guard, secrets and model aliases stay unchanged.
 
 References: https://github.com/BerriAI/litellm/pull/52156 and https://docs.litellm.ai/release_notes/v1.112.0rc1/v1-112-0-rc-1
+
+## Go-specific reasoning discovery
+
+The OpenCode Go provider records in models.dev (dev branch, reviewed 2026-11-28) describe reasoning controls independently of OpenAI-compatible defaults. For each existing Go alias, declare the exact discrete effort list in model_info.reasoning_effort_levels. LiteLLM 1.111.0 resolves this explicit list before its inferred flags (which otherwise include medium/high) and exposes supported_reasoning_efforts via /model_group/info. An explicit empty list means no catalog-declared discrete effort levels, not that reasoning itself is unavailable. No default effort is pinned. The catalog records note that some capability claims have not been verified with a Go subscription; treat this as metadata, not a live behavioral test.
+
+| Alias | Catalog-declared effort levels | Other controls |
+| --- | --- | --- |
+| go-deepseek-v4.1-flash | low, high, max | — |
+| go-mimo-v2.6-flash | none declared | reasoning supported |
+| go-glm-5.3-flash | low, high, max | — |
+| go-glm-5.3 | low, high, max | — |
+| go-qwen3.8-flash | low, medium, xhigh | thinking toggle/budget (Messages) |
+| go-qwen3.7-plus | none declared | thinking toggle/budget (Messages) |
+| go-minimax-m3 | none declared | thinking adaptive/disabled (Messages) |
+| go-longcat-2.0 | none declared | thinking toggle (Chat Completions); catalog marks model deprecated |
+
+"none declared" is not the literal effort "none". The existing Chat Completions allowlist for LiteLLM 1.111.0 is retained; do not confuse parameter transport with the model's advertised variants. LiteLLM can normalize an unsupported effort against declared deployment levels (default rounding up), so clients should only send the listed values. No manual rounding override is added. Native Messages controls are not represented as generic effort variants; translation of the Qwen3.8 Flash levels over Chat Completions needs live verification. The legacy SDK smoke test verifies parameter transport, not the advertised effort sets.
+
+OpenChamber custom providers may use a local model configuration rather than /model_group/info. If the UI still lists medium, edit the existing model's reasoning levels in OpenChamber (DeepSeek and both GLMs: low, high, max), remove stale local overrides, and refresh discovery if the client supports LiteLLM metadata. Do not re-create credentials or grant more model access. For OpenCode v2, capabilities.reasoning.effort is the corresponding exact client-side field. Generic OpenAI-compatible discovery can otherwise invent low/medium/high. Keep the original session headers and cache behavior unchanged.
+
+After deployment, validate metadata using the existing restricted virtual key. Use /model_group/info (not only /v1/models); do not paste credentials into logs or shell history. The following test prompts without echoing the key and compares the exposed sets:
+```sh
+python3 apps/litellm/tests/check_go_reasoning_metadata.py https://api.s3tupw1zard.dev
+```
+If the key is not authorized for model-group metadata, use an authorized admin account/key in a secure terminal. Validate OpenChamber selection and a coding request with each actually needed level. This check makes only a metadata request, no inference. Existing DB-managed duplicate aliases or stale client overrides must be checked separately if metadata differs.
+
+Sources:
+- https://github.com/anomalyco/models.dev/tree/dev/providers/opencode-go/models
+- https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/litellm_core_utils/reasoning_effort_capability.py
+- https://opencode.ai/docs/models/
+- https://github.com/openchamber/openchamber/blob/main/packages/docs/content/docs/providers.mdx
