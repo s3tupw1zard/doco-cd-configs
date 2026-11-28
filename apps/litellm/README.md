@@ -165,3 +165,7 @@ References:
 - https://opencode.ai/docs/console/api/inference/
 - https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/llms/typesafe/decisions/transformation.py
 - https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/proxy/memory/memory_endpoints.py
+
+## Milvus vector backend
+
+The `/milvus` pass-through needs the `milvus` stack, the internal `milvus-api` network and `/milvus` secrets. See `vector/README.md`.

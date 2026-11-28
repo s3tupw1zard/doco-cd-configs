@@ -122,6 +122,21 @@ search_tools:
     litellm_params:
       search_provider: searxng
       api_base: os.environ/SEARXNG_API_BASE
+# Milvus pass-through (/milvus/...), see vector/README.md. One store per Milvus user;
+# index aliases and key grants are created through the admin API.
+vector_store_registry:
+  - vector_store_name: milvus-codesearch-rw
+    litellm_params:
+      vector_store_id: milvus-codesearch-rw
+      custom_llm_provider: milvus
+      api_base: http://milvus:19530
+      api_key: os.environ/MILVUS_CODESEARCH_RW_TOKEN
+  - vector_store_name: milvus-codesearch-ro
+    litellm_params:
+      vector_store_id: milvus-codesearch-ro
+      custom_llm_provider: milvus
+      api_base: http://milvus:19530
+      api_key: os.environ/MILVUS_CODESEARCH_RO_TOKEN
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   database_url: os.environ/DATABASE_URL

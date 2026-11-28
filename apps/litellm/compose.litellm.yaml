@@ -7,10 +7,11 @@ services:
     networks:
       - default
       - traefik
+      - milvus-api
     labels:
       traefik.enable: "true"
       # Recreate the proxy so the updated bind-mounted config is loaded.
-      io.driftware.litellm.config-revision: go-auxiliary-v1
+      io.driftware.litellm.config-revision: milvus-vector-v1
       traefik.docker.network: traefik
       traefik.http.routers.litellm.rule: Host(`api.s3tupw1zard.dev`)
       traefik.http.routers.litellm.entrypoints: web
@@ -42,6 +43,9 @@ services:
       SEARXNG_API_BASE: ${SEARXNG_API_BASE:?required}
       STORE_MODEL_IN_DB: "True"
       PYTHONPATH: /app
+      # "user:password" tokens of the restricted Milvus users (vector/README.md).
+      MILVUS_CODESEARCH_RW_TOKEN: litellm_codesearch_rw:${MILVUS_CODESEARCH_RW_PASSWORD:?required}
+      MILVUS_CODESEARCH_RO_TOKEN: litellm_codesearch_ro:${MILVUS_CODESEARCH_RO_PASSWORD:?required}
     volumes:
       - ./config.yaml:/app/config.yaml:ro
       - ./opencode_guard.py:/app/opencode_guard.py:ro
@@ -69,4 +73,6 @@ volumes:
 
 networks:
   traefik:
+    external: true
+  milvus-api:
     external: true
