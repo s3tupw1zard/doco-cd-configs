@@ -7,6 +7,9 @@ model_list:
       allowed_openai_params: [reasoning_effort]
     model_info:
       supports_reasoning: true
+      # Upstream prompt-cache reads verified in live direct/proxy comparison.
+      # Metadata only; do not enable LiteLLM response caching or inject cache keys.
+      supports_prompt_caching: true
       reasoning_effort_levels: [low, high, max]
   - model_name: go-mimo-v2.6-flash
     litellm_params:
