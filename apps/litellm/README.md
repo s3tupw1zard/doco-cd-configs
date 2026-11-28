@@ -138,7 +138,10 @@ The exact auxiliary aliases are exempt from the session requirement;
 chat guard and upstream chat routing are unchanged. Each auxiliary alias
 serves only its own API: embeddings for the two embedding aliases,
 /v1/decisions or /v1/systemone for Jev. Other endpoints, including chat,
-are rejected with 400. The guard removes caller-supplied api_key, headers,
+are rejected with 400, as is any comma-separated or list model value which
+contains an auxiliary alias. Known gap: the guard does not inspect a
+client-supplied fallbacks list, so a failing chat request can still fall
+back to an auxiliary alias. The guard removes caller-supplied api_key, headers,
 extra_body and provider_specific_header and sends the fixed User-Agent
 litellm-auxiliary/1.0. The Qwen alias additionally accepts the dimensions
 parameter. Existing
@@ -181,8 +184,13 @@ python3 apps/litellm/tests/smoke_go_auxiliary.py https://api.s3tupw1zard.dev
 ```
 The smoke test performs two small embeddings and one decision request.
 It prints the vector dimensions; --dimensions MODEL=N (or SMOKE_DIMENSIONS)
-checks them, and --negative additionally expects chat requests on the
-auxiliary aliases and a foreign model to be rejected.
+checks them. --negative expects the guard's own 400 for an auxiliary alias
+on the wrong allowed route, and a 401/403 key-scope rejection for a foreign
+model. The restricted key above is stopped by auth on chat, which proves
+nothing about the guard; chat and comma-list cases therefore need --guard-key,
+a temporary second key without allowed_routes whose models are the three
+auxiliary aliases and go-glm-5.3-flash. Delete it after the test. Without
+--guard-key those cases are printed as NOT TESTED.
 Confirm real token usage in the responses and the Go Plus billing source in
 the Console. Check /model/info for model modes and rates. Test with restricted
 keys and ensure auxiliary aliases are not usable for chat completions.
