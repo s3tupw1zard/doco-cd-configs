@@ -5,10 +5,21 @@ from fastapi import HTTPException
 from litellm.integrations.custom_logger import CustomLogger
 
 
-# The auxiliary APIs explicitly do not require conversation affinity.
+# The auxiliary APIs explicitly do not require conversation affinity. Each alias
+# serves only its own API: the value lists the call_type strings which LiteLLM
+# 1.111.0 passes to this hook (/v1/embeddings, /v1/decisions, /v1/systemone).
+_EMBEDDING_CALLS = frozenset({"aembedding"})
+_DECISION_CALLS = frozenset({"adecisions", "asystemone"})
 _AUXILIARY_MODELS = {
-    "go-qwen3-embedding-8b", "go-text-embedding-3-small", "go-jev-1.14",
+    "go-qwen3-embedding-8b": _EMBEDDING_CALLS,
+    "go-text-embedding-3-small": _EMBEDDING_CALLS,
+    "go-jev-1.14": _DECISION_CALLS,
 }
+# Request fields which would let a caller choose upstream credentials, headers
+# or body content.
+_CALLER_UPSTREAM_FIELDS = ("api_key", "headers", "extra_body", "provider_specific_header")
+# Go requires an own User-Agent instead of a generic SDK name.
+_AUXILIARY_USER_AGENT = "litellm-auxiliary/1.0"
 
 
 def _session_header(headers):
@@ -27,9 +38,13 @@ class OpenCodeGuard(CustomLogger):
         if not model.startswith(("go-", "opencode_go/")):
             return data
         if model in _AUXILIARY_MODELS:
+            if call_type not in _AUXILIARY_MODELS[model]:
+                raise HTTPException(400, "This model does not serve this endpoint")
             # Do not forward arbitrary caller-supplied upstream headers or
             # credentials, even for calls without a session.
-            data["extra_headers"] = {}
+            for field in _CALLER_UPSTREAM_FIELDS:
+                data.pop(field, None)
+            data["extra_headers"] = {"User-Agent": _AUXILIARY_USER_AGENT}
             return data
         request = data.get("proxy_server_request") or {}
         headers = {str(k).lower(): str(v) for k, v in (request.get("headers") or {}).items()}

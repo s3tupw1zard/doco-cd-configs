@@ -39,11 +39,34 @@ with patch.dict(sys.modules, {
         import openrouter_prices as prices
 
 
+# call_type values which LiteLLM 1.111.0 passes to async_pre_call_hook. Source:
+# proxy/common_request_processing.py forwards the route_type of the endpoint
+# (proxy_server.py "aembedding"; decisions_endpoints/endpoints.py "adecisions"
+# and "asystemone"), confirmed against a local proxy with a loopback upstream.
+# "embeddings" is not a LiteLLM call type and is never sent.
+AUXILIARY_CALLS = {
+    "go-qwen3-embedding-8b": ("aembedding",),          # /v1/embeddings
+    "go-text-embedding-3-small": ("aembedding",),      # /v1/embeddings
+    "go-jev-1.14": ("adecisions", "asystemone"),       # /v1/decisions, /v1/systemone
+}
+CHAT_CALLS = (
+    "acompletion",         # /v1/chat/completions
+    "aresponses",          # /v1/responses
+    "anthropic_messages",  # /v1/messages
+    "atext_completion",    # /v1/completions
+)
+
 class GuardTests(unittest.TestCase):
-    def request(self, headers, model="go-deepseek-v4.1-flash"):
-        data = {"model": model, "proxy_server_request": {"headers": headers},
-                "extra_headers": {"Authorization": "client-secret", "Cookie": "secret"}}
-        return asyncio.run(guard.proxy_handler_instance.async_pre_call_hook(None, None, data, "completion"))
+    def request(self, inbound, model="go-deepseek-v4.1-flash", call_type="acompletion", **fields):
+        data = {"model": model, "proxy_server_request": {"headers": inbound},
+                "extra_headers": {"Authorization": "client-secret", "Cookie": "secret"}, **fields}
+        return asyncio.run(guard.proxy_handler_instance.async_pre_call_hook(None, None, data, call_type))
+
+    def assert_rejected(self, model, call_type, headers=None):
+        with self.assertRaises(HTTPException) as error:
+            self.request(headers or {}, model, call_type)
+        self.assertEqual(error.exception.status_code, 400)
+        self.assertEqual(error.exception.detail, "This model does not serve this endpoint")
 
     def test_preference_and_allowlist(self):
         data = self.request({"User-Agent": "opencode/2.3.2", "X-OpenCode-Session": "parent_123",
@@ -72,14 +95,44 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(error.exception.status_code, 400)
 
     def test_auxiliary_without_session(self):
-        for model in (
-            "go-qwen3-embedding-8b",
-            "go-text-embedding-3-small",
-            "go-jev-1.14",
+        for model, call_types in AUXILIARY_CALLS.items():
+            for call_type in call_types:
+                with self.subTest(model=model, call_type=call_type):
+                    data = self.request({}, model, call_type)
+                    self.assertEqual(data["extra_headers"], {"User-Agent": "litellm-auxiliary/1.0"})
+
+    def test_auxiliary_wrong_call_type(self):
+        for model, call_types in (
+            ("go-qwen3-embedding-8b", ("adecisions", "asystemone")),
+            ("go-text-embedding-3-small", ("adecisions", "asystemone")),
+            ("go-jev-1.14", ("aembedding",)),
         ):
-            with self.subTest(model=model):
-                data = self.request({}, model)
-                self.assertEqual(data["extra_headers"], {})
+            for call_type in (*call_types, "embeddings", "moderation", "rerank",
+                              "pass_through_endpoint"):
+                with self.subTest(model=model, call_type=call_type):
+                    self.assert_rejected(model, call_type)
+
+    def test_auxiliary_chat_rejected_even_with_session(self):
+        headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
+        for model in AUXILIARY_CALLS:
+            for call_type in CHAT_CALLS:
+                with self.subTest(model=model, call_type=call_type):
+                    self.assert_rejected(model, call_type, headers)
+
+    def test_auxiliary_removes_caller_upstream_fields(self):
+        for model, call_types in AUXILIARY_CALLS.items():
+            for call_type in call_types:
+                with self.subTest(model=model, call_type=call_type):
+                    data = self.request(
+                        {"user-agent": "client/1.0"}, model, call_type,
+                        api_key="caller-key", headers={"X-Client": "1"},
+                        extra_body={"client": 1},
+                        provider_specific_header={"extra_headers": {"X-Client": "2"}},
+                        input=["kept"])
+                    for field in ("api_key", "headers", "extra_body", "provider_specific_header"):
+                        self.assertNotIn(field, data)
+                    self.assertEqual(data["extra_headers"], {"User-Agent": "litellm-auxiliary/1.0"})
+                    self.assertEqual(data["input"], ["kept"])
 
     def test_native_prefix(self):
         with self.assertRaises(HTTPException):
