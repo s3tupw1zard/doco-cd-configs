@@ -385,3 +385,53 @@ single-agent runs before testing concurrent Leads and plugin effects.
 Sources:
 - https://github.com/anomalyco/models.dev/blob/dev/providers/opencode-go/models/deepseek-v4.1-flash.toml
 - https://opencode.ai/docs/models/
+
+
+### Streaming billing metadata (2026-11-28)
+
+The user-run long-prefix streaming comparison reported 68,096 cached
+tokens in both warm lanes: 68,175 total input direct (99.884%) and
+68,177 through LiteLLM (99.881%). Go list_cost and allowance were
+present on the direct stream but absent from the proxy diagnostic
+output. This is not evidence of increased quota consumption.
+
+In the pinned LiteLLM 1.111.0 source, the streaming chunk builder
+explicitly notes that usage.opencode remains on the original chunks
+while assembled Usage keeps declared fields. The streaming handler
+extracts provider-reported cost from those original chunks for
+internal accounting, then constructs a final usage chunk from the
+assembled response. That explains why token counts can survive
+without the original Go billing block. Internal spend and standard
+usage.cost must be checked separately from Go allowance; neither is
+a substitute for the actual Go quota. No allowance multiplier should
+be inferred or hardcoded.
+
+The live diagnostic now also reports usage_cost and the locations of
+any Go metadata observed anywhere in the stream, including earlier
+events. The new offline tests cover this distinction. Repeat with
+--compare --stream (six calls) if further evidence is needed. The
+new tests have not yet been executed in this environment.
+
+The repository Traefik service has no response-body transformation
+or buffering middleware configured for LiteLLM. The Nginx example
+disables proxy buffering and request buffering; it is not proof of
+the installed API vhost configuration. To isolate the ingress,
+compare a small streaming request directly to 127.0.0.1:4000 from
+inside the LiteLLM container with the same test via the normal HTTPS
+origin. Use a restricted proxy key, a synthetic prompt, and
+stream_options.include_usage=true. Never publish port 4000 or print
+credentials/full response bodies. If both omit usage.opencode,
+Nginx and Traefik cannot be responsible for this omission.
+
+No production proxy or gateway settings are changed by this
+diagnostic. An upstream fix should preserve the request-scoped
+provider billing block in the final usage object without replacing
+standard costs, logging secrets, changing affinity, or duplicating
+requests. Verify the fix against the pinned version and a candidate
+successor before upgrading; avoid a local monkey patch.
+
+References:
+- https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/litellm_core_utils/streaming_chunk_builder_utils.py#L1443-L1450
+- https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/litellm_core_utils/streaming_handler.py#L2341-L2358
+- https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/litellm_core_utils/streaming_handler.py#L2717-L2732
+- https://github.com/BerriAI/litellm/issues/48937
