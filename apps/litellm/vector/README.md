@@ -36,9 +36,8 @@ secrets below, so its redeployment fails if either is missing.
 | `MILVUS_CODESEARCH_RW_PASSWORD` | LiteLLM |
 | `MILVUS_CODESEARCH_RO_PASSWORD` | LiteLLM |
 
-The root password is applied only on first initialisation. Changing it, or either
-LiteLLM user's password, in Infisical later does not change it in Milvus; rotate it
-in Milvus as well.
+**Changing a password in Infisical alone rotates nothing in Milvus**, and
+`admin.sh init` does not help: see "Rotating a password".
 
 ## Network topology
 
@@ -259,6 +258,63 @@ No hard deletes go through LiteLLM.
 
 This is a client contract: neither LiteLLM nor Milvus adds the filter. Soft-deleted
 data remains stored and readable until compaction.
+
+## Rotating a password
+
+Changing the secret in Infisical does **not** rotate anything: Milvus keeps the old
+password. **`admin.sh init` is not enough**; it never changes the password of an
+existing user and still reports `Ready`. After a mere secret change LiteLLM would
+get the new password at its next recreation and Milvus would reject it.
+
+Rotate one user at a time, in this order. LiteLLM requests for that user fail
+between steps 1 and 3. This was derived from the v2.6.27 source and has not been
+run against a live instance.
+
+**1. Change the password in Milvus.** Generate a new one (letters and digits only,
+for example `openssl rand -hex 32`), but do not save it in Infisical yet. In bash
+on the Docker host:
+
+    USER_NAME=litellm_codesearch_ro   # or litellm_codesearch_rw
+    read -rsp 'Root password: ' ROOT_PASSWORD; echo
+    read -rsp 'Current user password: ' OLD_PASSWORD; echo
+    read -rsp 'New user password: ' NEW_PASSWORD; echo
+    milvus_as() { # user password path json; secrets travel over stdin
+      printf 'header = "Authorization: Bearer %s:%s"\nheader = "Content-Type: application/json"\ndata = "%s"\n' "$1" "$2" "${4//\"/\\\"}" |
+        docker exec -i milvus curl -sS --config - -w '\nHTTP %{http_code}\n' "http://localhost:19530/v2/vectordb/$3"
+    }
+    milvus_as root "$ROOT_PASSWORD" users/update_password "{\"userName\":\"$USER_NAME\",\"password\":\"$OLD_PASSWORD\",\"newPassword\":\"$NEW_PASSWORD\"}"
+
+Continue only on `"code":0`. Even `root` must supply the user's current password.
+
+**2. Update Infisical.** Save the new value as `MILVUS_CODESEARCH_RO_PASSWORD` (or
+`..._RW_PASSWORD`) in `/milvus`.
+
+**3. Recreate the LiteLLM container** with a Doco-CD deployment of the `litellm`
+stack, then check that it really has the new value (nothing secret is printed;
+use `..._RW_TOKEN` for the writer):
+
+    [[ $(docker exec litellm printenv MILVUS_CODESEARCH_RO_TOKEN) == "$USER_NAME:$NEW_PASSWORD" ]] && echo updated || echo STALE
+
+On `STALE` the container was not recreated or got an old value. A restart is not
+enough; whether a secret change alone triggers a Doco-CD recreation is unverified.
+
+**4. Verify the new connection.** The first request must return `"code":0`, the
+second `HTTP 401`:
+
+    milvus_as "$USER_NAME" "$NEW_PASSWORD" collections/list '{}'
+    milvus_as "$USER_NAME" "$OLD_PASSWORD" collections/list '{}'
+    unset ROOT_PASSWORD OLD_PASSWORD NEW_PASSWORD; unset -f milvus_as
+
+Then run one search through LiteLLM with a virtual key for an affected alias.
+
+**Current password lost** (for example already overwritten): recover it from the
+Infisical version history. Otherwise drop the user as `root` (`users/drop`), make
+sure LiteLLM has the new secret (step 3), run `admin.sh init`, which recreates the
+user and its role assignment, and repeat go-live gate step 3.
+
+**Root password:** the same applies, as the environment value is used only on first
+initialisation. Run step 1 with `USER_NAME=root`, save `MILVUS_ROOT_PASSWORD`, then
+recreate the `milvus` stack, because `admin.sh` reads the value from that container.
 
 ## Compaction (administrators only)
 

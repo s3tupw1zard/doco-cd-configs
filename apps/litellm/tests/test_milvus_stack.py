@@ -213,6 +213,29 @@ class GateDocTests(unittest.TestCase):
             self.assertIn(f"Privilege{privilege}", gate)
 
 
+class RotationDocTests(unittest.TestCase):
+    def test_password_change_request_keeps_secrets_off_the_command_line(self):
+        section = (VECTOR / "README.md").read_text().split("## Rotating a password", 1)[1]
+        block = section.split("on the Docker host:\n\n", 1)[1].split("\n\nContinue only", 1)[0]
+        script = "\n".join(line[4:] for line in block.splitlines())
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory, "docker")
+            fake.write_text('#!/usr/bin/env bash\necho "$*" > "$OUT.args"\ncat > "$OUT"\n')
+            fake.chmod(0o755)
+            out = Path(directory, "out")
+            env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", "OUT": str(out)}
+            subprocess.run(["bash", "-euc", script], env=env, input="rootpw\noldpw\nnewpw\n",
+                           text=True, capture_output=True, check=True)
+            config = dict(line.split(" = ", 1) for line in out.read_text().splitlines() if line.startswith("data"))
+            argv = Path(f"{out}.args").read_text()
+            self.assertIn("Bearer root:rootpw", out.read_text())
+        self.assertEqual(json.loads(json.loads(config["data"])),
+                         {"userName": "litellm_codesearch_ro", "password": "oldpw", "newPassword": "newpw"})
+        self.assertIn("users/update_password", argv)
+        for secret in ("rootpw", "oldpw", "newpw"):
+            self.assertNotIn(secret, argv)
+
+
 class AdminScriptTests(unittest.TestCase):
     def run_admin(self, *args, reply=None):
         with tempfile.TemporaryDirectory() as directory:
