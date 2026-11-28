@@ -164,3 +164,98 @@ References:
 - https://opencode.ai/docs/console/api/inference/
 - https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/llms/typesafe/decisions/transformation.py
 - https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/proxy/memory/memory_endpoints.py
+
+
+## Cache regression investigation (DeepSeek Go)
+
+A lower provider cache-hit ratio is not evidence of changed prices. Do not
+enable LiteLLM response/semantic caching, Redis, global client-header
+forwarding, or static/shared session identifiers as a workaround. The
+existing guard and native provider remain in place until wire evidence
+justifies a narrowly scoped change. The following tests are diagnostic,
+not evidence that the live deployment already preserves the cache.
+
+### P0 — Full proxy wire test (zero provider calls)
+
+From the repository root on a Docker host with the pinned image already
+available locally, run the following using an isolated disposable container.
+The command uses only loopback, synthetic credentials and a read-only
+checkout. Do not pass production environment variables or mount production
+databases.
+
+```sh
+docker run --rm --pull never --network none \
+  -v "$PWD/apps/litellm:/diagnostics:ro" \
+  --entrypoint python \
+  ghcr.io/berriai/litellm:1.111.0@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46 \
+  /diagnostics/tests/smoke_go_cache_affinity.py
+```
+
+The test starts a separate LiteLLM proxy using the YAML DeepSeek deployment
+and actual session guard, with a local HTTP mock replacing Go. It checks
+caller-supplied parent affinity, User-Agent, upstream authentication,
+untrusted header exclusion, tool-call history, streaming usage, direct
+synthetic Chat Completions body parity and rejection before inference.
+It intentionally does not exercise Nginx/Traefik, production database
+state, the actual OpenChamber client, or the live upstream cache.
+A strict payload mismatch requires investigation; a semantically
+equivalent wire change is not automatically a cache defect.
+
+### P1 — Check active deployment metadata (no inference)
+
+```sh
+python3 apps/litellm/tests/check_go_cache_live.py \
+  https://api.s3tupw1zard.dev --metadata-only
+```
+
+The key is requested interactively without echo. Use an authorized
+restricted key or admin key if /model/info requires it. Verify exactly one
+matching deployment, native upstream model, context/output limits,
+reasoning variants and prompt-caching metadata. If duplicates exist,
+inspect the admin UI and reconcile YAML vs database entries deliberately;
+do not delete all DB models or disable DB persistence. An unavailable
+metadata field is not proof that the provider lacks a capability.
+
+### P0 — Bounded direct-vs-proxy live comparison
+
+```sh
+python3 apps/litellm/tests/check_go_cache_live.py \
+  https://api.s3tupw1zard.dev --compare
+```
+
+Requires explicit confirmation and both keys. At most six real calls,
+three per route, low reasoning, max_tokens=64, no retries, synthetic
+coding prompts, distinct stable affinities and append-only histories.
+The first round is cold; compare subsequent rounds. The script prints
+only usage metrics (including provider list cost and allowance when
+numeric and exposed). Null is unavailable, not zero. If the provider
+requires a supported coding client or rejects the diagnostic, stop;
+do not spoof client identity. Compare OpenCode Console usage for actual
+quota accounting. Do not extrapolate this small non-streaming sample to
+all real sessions or claim it establishes the root cause.
+
+### P1 — Real OpenChamber request parity
+
+Use equivalent clean coding sessions with the native Go provider and
+LiteLLM custom provider; keep model, effort, tool set, project, client
+version, plugins, context budget and compaction settings aligned.
+Inspect client requests and proxy outbound requests in a controlled
+local test environment with synthetic data. Compare ordered messages,
+tool definitions, reasoning history, cache-related body fields,
+original affinity and effective upstream endpoint. Check for per-turn
+prefix changes, fork affinity, tool-schema changes, and compaction.
+Use ephemeral local comparisons or keyed fingerprints of synthetic
+data; do not persist full prompts, headers, secrets or raw session IDs
+in shared logs. Compare usage by session/route and note cold starts,
+compactions and request count separately.
+
+Decision gate: if the isolated wire test fails, fix only the proven
+transformation/header issue and rerun. If only the live proxy path
+underperforms, investigate reverse proxy/client and effective DB
+deployments. If both routes underperform with equivalent prefixes,
+investigate upstream routing/cache TTL. If the synthetic test passes
+but real sessions differ, inspect client provider-specific settings
+and plugins. Keep production settings unchanged until evidence supports
+a fix. Retest against a stable LiteLLM release containing #52156
+before removing the reasoning allowlist. No automatic rollout or
+production inference is part of this change.
