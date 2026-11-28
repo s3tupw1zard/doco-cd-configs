@@ -5,9 +5,9 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'USAGE'
-Usage: admin.sh init                create the LiteLLM roles and users (safe to repeat)
-       admin.sh grant COLLECTION    grant a collection to the codesearch users (safe to repeat)
-       admin.sh revoke COLLECTION   revoke those grants again (safe to repeat)
+Usage: admin.sh init                create the LiteLLM roles and users (run it twice in the gate)
+       admin.sh grant COLLECTION    grant a collection to the codesearch users
+       admin.sh revoke COLLECTION   revoke those grants again
        admin.sh purge COLLECTION    hard-delete soft-deleted entities, flush, compact
 USAGE
   exit 2

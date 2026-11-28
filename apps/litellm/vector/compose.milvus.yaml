@@ -36,8 +36,11 @@ services:
     networks: [backend]
     volumes:
       - minio:/minio_data
+    # Upstream v2.6.27 uses this curl probe against the same image. That the
+    # image actually ships curl is unverified until the first deployment; if
+    # MinIO never becomes healthy, check this probe first.
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
       interval: 30s
       timeout: 20s
       retries: 3

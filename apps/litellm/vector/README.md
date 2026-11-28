@@ -79,10 +79,14 @@ no index alias (`/v1/indexes`) for these stores. All containers must be healthy.
 On the Docker host:
 
     bash apps/litellm/vector/admin.sh init
+    bash apps/litellm/vector/admin.sh init   # second run must also exit 0
 
-It is safe to repeat: roles and users are created only if missing and the role
-assignment is a no-op the second time. It never changes the password of an
-existing user and never removes a role or privilege.
+Roles and users are created only if missing, and the script never changes the
+password of an existing user or removes a role or privilege. It sends
+`users/grant_role` unconditionally on every run. Whether Milvus 2.6.27 accepts
+re-granting an existing role as success is **unverified**, so this step runs
+`init` twice and requires the second run to exit 0 as well; `admin.sh` aborts on
+any non-zero Milvus code.
 
 ### 3. Prove RBAC directly against Milvus
 
@@ -110,12 +114,15 @@ exists, stop and find out why. Both requests must return `"code":0`.
 
 **Exact rights.** The first request must list only the role
 `litellm_codesearch_ro`. The second must list only `Search` and `Query`, on
-collections in `default` that you granted. The third must list only
-`DescribeCollection`, `ListAliases` and `IndexDetail`.
+collections in `default` that you granted.
 
     milvus root users/describe '{"userName":"litellm_codesearch_ro"}'
-    milvus root roles/describe '{"roleName":"litellm_codesearch_ro","dbName":"*"}'
-    milvus root roles/describe '{"roleName":"public","dbName":"*"}'
+    milvus root roles/describe '{"roleName":"litellm_codesearch_ro","dbName":"default"}'
+
+`"dbName":"*"` is not proven to act as a wildcard in v2.6.27 and the grants are
+on `default`, so the gate queries `default` explicitly. The built-in `public`
+role is not a pass/fail criterion here: its exact rights are **unverified** (see
+"Access model").
 
 **Reads must work:** `HTTP 200`, `"code":0` and the row with `id` 1 in `data`.
 
@@ -171,16 +178,20 @@ Neither user is granted deleting entities or creating, changing or dropping
 collections. The read-only user is granted no data or schema write, but Milvus
 gives every user more than the table shows:
 
-- Through the built-in `public` role: `DescribeCollection`, `ListAliases` and
-  `IndexDetail` on all collections.
+- Through the built-in `public` role: read-only metadata access. The exact set
+  (`DescribeCollection`, `ListAliases`, `IndexDetail`) is **unverified** for
+  v2.6.27 and is not a pass/fail criterion of the gate.
 - Inherently: managing its own user (including changing its own password), reading
   its own grants, and calls that require no privilege, such as listing databases
   or checking whether a collection exists.
 
-This is based on the v2.6.27 source for the REST API; gRPC calls were not audited.
+Apart from the unverified `public`-role set, this is based on the v2.6.27 source
+for the REST API; gRPC calls were not audited.
 
-`admin.sh grant` and `revoke` are safe to repeat. `grant` only adds: it does not
-remove privileges that someone granted by hand.
+`admin.sh grant` and `revoke` send the same request on every run, but whether
+Milvus 2.6.27 accepts re-granting or re-revoking an existing privilege as success
+is **unverified**. Check the exit status; `grant` only adds and never removes
+privileges that someone granted by hand.
 
 All collections granted to one user form **one trust domain**: assume that any
 key with access to one of them can reach all of them at that user's level. A
@@ -190,9 +201,16 @@ stores, not just another index.
 Never give agents the LiteLLM master key, a proxy-admin key or the Milvus root
 password. Proxy-admin keys skip the index permission checks.
 
-The `vector_store_id` values contain hyphens on purpose: Milvus collection names
-cannot, so these entries cannot be used to search data through
-`/v1/vector_stores`.
+**Load-bearing invariant: these store IDs must stay invalid as Milvus collection
+names.** The `vector_store_registry` entries in `config.yaml` carry no `team_id`,
+so LiteLLM's `can_user_access_vector_store` lets *every* authenticated key call
+`/v1/vector_stores/{vector_store_id}` with that store's Milvus credentials;
+`allowed_vector_store_indexes` and the `/milvus` pass-through do not apply to
+that route. The only thing preventing data access through it is that
+`milvus-codesearch-rw` and `milvus-codesearch-ro` contain hyphens, which Milvus
+forbids in collection names, so the lookup cannot resolve to a collection. Never
+rename these `vector_store_id` values to a valid Milvus collection name, and
+never create a collection with one of these names.
 
 ## Registering a collection
 
@@ -217,6 +235,23 @@ All steps are administrative. Steps 3 and 4 require a passed go-live gate.
 
    Indexes live in the LiteLLM database, not in `config.yaml`. The running proxy
    picks them up on its periodic database reload.
+
+   Verify both entries immediately. `/v1/indexes` does not validate
+   `vector_store_name` against `config.yaml`, so a typo or a wrong store only
+   surfaces as a 500 on the first client request:
+
+       curl -sS https://api.s3tupw1zard.dev/v1/indexes \
+         -H "Authorization: Bearer $LITELLM_MASTER_KEY"
+
+   The response must contain both `index_name` values with the expected
+   `vector_store_index` and `vector_store_name`.
+
+   **A wrong alias cannot be fixed through the API.** In LiteLLM 1.111.0
+   `/v1/indexes` has only `POST` (create) and `GET` (list) — no update and no
+   delete — and `POST` rejects an existing `index_name` with 400. The periodic
+   reload only upserts rows; it never removes an entry. Correct or delete the
+   row in the LiteLLM Postgres database and restart the proxy. A database change
+   alone does not remove an entry from the running process, so restart as well.
 
 4. Grant a virtual key access (`/key/generate` or `/key/update`, proxy admin only).
    Writer:
@@ -331,6 +366,10 @@ Back up first if the data cannot be re-indexed. Nothing schedules this.
 In addition to the go-live gate:
 
 - All three containers are healthy; `docker port milvus` prints nothing.
+- MinIO's probe is the upstream v2.6.27 form,
+  `curl -f http://localhost:9000/minio/health/live`. That the
+  `milvusdb/minio` image actually ships `curl` is **unverified** until the first
+  deployment; if MinIO never becomes healthy, check this probe first.
 - Unauthenticated and default-password (`root:Milvus`) requests are rejected.
 - With a writer key: upsert and search succeed. With a reader key on `_ro`:
   search succeeds, upsert is rejected, and so is any use of the read-write alias.

@@ -10,8 +10,9 @@ services:
       - milvus-api
     labels:
       traefik.enable: "true"
-      # Recreate the proxy so the updated bind-mounted config is loaded.
-      io.driftware.litellm.config-revision: milvus-vector-v1
+      # Recreate the proxy so the updated bind-mounted config is loaded. Covers
+      # both the Go auxiliary guard change and the Milvus vector backend.
+      io.driftware.litellm.config-revision: go-aux-milvus-v1
       traefik.docker.network: traefik
       traefik.http.routers.litellm.rule: Host(`api.s3tupw1zard.dev`)
       traefik.http.routers.litellm.entrypoints: web

@@ -86,6 +86,14 @@ class ComposeTests(unittest.TestCase):
                 if re.search(r"PASSWORD|SECRET|ACCESS_KEY|ROOT_USER", key):
                     self.assertRegex(value, r"^\$\{MILVUS_[A-Z_]+:\?required\}$", key)
 
+    def test_healthchecks_use_the_upstream_probes(self):
+        self.assertEqual(STACK["services"]["minio"]["healthcheck"]["test"],
+                         ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"])
+        self.assertEqual(STACK["services"]["milvus"]["healthcheck"]["test"],
+                         ["CMD", "curl", "-f", "http://localhost:9091/healthz"])
+        self.assertEqual(STACK["services"]["etcd"]["healthcheck"]["test"],
+                         ["CMD", "etcdctl", "endpoint", "health"])
+
     @unittest.skipUnless(shutil.which("docker"), "docker CLI not available")
     def test_compose_config(self):
         for path in ("apps/litellm/vector/compose.milvus.yaml", "apps/litellm/compose.litellm.yaml"):
@@ -194,6 +202,13 @@ fi
 printf '%s\\n' "$*" >> "$LOG.args"
 printf 'URL %s\\n' "${@: -1}" >> "$LOG"
 cat >> "$LOG"
+if [[ -n ${REPLY_MAP:-} ]]; then
+  path=${@: -1}
+  path=${path#*/v2/vectordb/}
+  while IFS='=' read -r key body; do
+    if [[ $key == "$path" ]]; then printf '%s\\n' "$body"; exit 0; fi
+  done <<< "$REPLY_MAP"
+fi
 echo "${REPLY_BODY:-{\\"code\\":0,\\"data\\":[]\\}}"
 """
 
@@ -211,6 +226,25 @@ class GateDocTests(unittest.TestCase):
         )
         for privilege in ("Insert", "Upsert", "Delete", "DropCollection"):
             self.assertIn(f"Privilege{privilege}", gate)
+
+    def test_gate_uses_default_database_and_repeats_init(self):
+        gate = (VECTOR / "README.md").read_text().split("## Go-live gate", 1)[1].split("## Access model", 1)[0]
+        self.assertIn('"roleName":"litellm_codesearch_ro","dbName":"default"', gate)
+        self.assertFalse([line for line in gate.splitlines()
+                          if "milvus root" in line and '"dbName":"*"' in line])
+        # The built-in public role's exact rights are unverified, so they are not a gate criterion.
+        self.assertNotIn('"roleName":"public"', gate)
+        self.assertGreaterEqual(len(re.findall(r"admin\.sh init", gate)), 2)
+
+    def test_alias_lifecycle_and_store_id_invariant_are_documented(self):
+        readme = (VECTOR / "README.md").read_text()
+        registration = readme.split("## Registering a collection", 1)[1].split("## Client usage", 1)[0]
+        self.assertIn("only `POST` (create) and `GET` (list)", registration)
+        self.assertIn("curl -sS https://api.s3tupw1zard.dev/v1/indexes", registration)
+        self.assertIn("never removes an entry", registration)
+        self.assertIn("Load-bearing invariant", readme)
+        self.assertIn("can_user_access_vector_store", readme)
+        self.assertIn("Never\nrename these `vector_store_id` values", readme)
 
 
 class RotationDocTests(unittest.TestCase):
@@ -237,7 +271,7 @@ class RotationDocTests(unittest.TestCase):
 
 
 class AdminScriptTests(unittest.TestCase):
-    def run_admin(self, *args, reply=None):
+    def run_admin(self, *args, reply=None, reply_map=None):
         with tempfile.TemporaryDirectory() as directory:
             fake = Path(directory, "docker")
             fake.write_text(FAKE_DOCKER)
@@ -247,6 +281,8 @@ class AdminScriptTests(unittest.TestCase):
             env.pop("MILVUS_ROOT_PASSWORD", None)
             if reply:
                 env["REPLY_BODY"] = reply
+            if reply_map:
+                env["REPLY_MAP"] = reply_map
             result = subprocess.run(
                 ["bash", str(VECTOR / "admin.sh"), *args], env=env, capture_output=True, text=True
             )
@@ -282,11 +318,25 @@ class AdminScriptTests(unittest.TestCase):
         for secret in ("rootpw", "rwpw", "ropw"):
             self.assertNotIn(secret, argv + result.stdout + result.stderr)
 
-    def test_repeated_init_creates_nothing(self):
+    def test_second_init_sends_grant_role_again(self):
+        # Only the shell flow is pinned here. Whether Milvus accepts the repeated
+        # grant is unverified; the gate runs init twice to find out.
         existing = '{"code":0,"data":["litellm_codesearch_rw","litellm_codesearch_ro"]}'
         result, requests, _ = self.run_admin("init", reply=existing)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual({url for url, _ in requests}, {"roles/list", "users/list", "users/grant_role"})
+        self.assertEqual([url for url, _ in requests],
+                         ["roles/list", "users/list", "users/grant_role"] * 2)
+
+    def test_second_init_fails_when_regranting_the_role_fails(self):
+        replies = "\n".join((
+            'roles/list={"code":0,"data":["litellm_codesearch_rw","litellm_codesearch_ro"]}',
+            'users/list={"code":0,"data":["litellm_codesearch_rw","litellm_codesearch_ro"]}',
+            'users/grant_role={"code":1100,"message":"already granted"}',
+        ))
+        result, requests, _ = self.run_admin("init", reply_map=replies)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("users/grant_role", {url for url, _ in requests})
+        self.assertIn("already granted", result.stderr)
 
     def test_revoke_mirrors_grant(self):
         _, granted, _ = self.run_admin("grant", "chunks_v1")
