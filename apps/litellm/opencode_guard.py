@@ -17,9 +17,7 @@ _AUXILIARY_MODELS = {
 }
 # Request fields which would let a caller choose upstream credentials, headers
 # or body content.
-_CALLER_UPSTREAM_FIELDS = (
-    "api_key", "headers", "extra_body", "provider_specific_header", "custom_llm_provider",
-)
+_CALLER_UPSTREAM_FIELDS = ("api_key", "headers", "extra_body", "provider_specific_header")
 # Go requires an own User-Agent instead of a generic SDK name.
 _AUXILIARY_USER_AGENT = "litellm-auxiliary/1.0"
 
@@ -32,12 +30,19 @@ _FALLBACK_FIELDS = ("fallbacks", "context_window_fallbacks", "content_policy_fal
 
 # A fallback entry is merged over the request on the retry, so these would
 # replace the upstream credentials, endpoint or chat guard headers.
-# custom_llm_provider keeps the deployment's key but sends it to that provider's
-# default endpoint, so it is refused at top level too.
 _FALLBACK_UPSTREAM_FIELDS = (
     "api_key", "api_base", "base_url", "extra_headers", "headers", "provider_specific_header",
-    "custom_llm_provider",
 )
+# custom_llm_provider keeps the deployment's server-side key but sends it to that
+# provider's endpoint. It is refused for every model.
+_PROVIDER_FIELD = "custom_llm_provider"
+
+
+def _proxy_sets_provider(call_type):
+    # LiteLLM 1.111.0 writes custom_llm_provider itself on these routes, before
+    # this hook runs, often as a default the client never sent.
+    name = str(call_type)
+    return name.startswith("avideo_") or "_skill" in name or "container" in name
 
 
 def _named_models(model):
@@ -74,10 +79,10 @@ def _client_fallback_targets(data):
                 yield from _fallback_targets(source.get(field))
 
 
-def _fallback_upstream_field(value):
-    """Return the first upstream field set by an entry of a fallback value."""
+def _fallback_upstream_field(value, fields):
+    """Return the first of fields set by an entry of a fallback value."""
     if isinstance(value, dict):
-        for field in _FALLBACK_UPSTREAM_FIELDS:
+        for field in fields:
             if field in value:
                 return field
         # An entry with "model" nests only through further fallback settings.
@@ -89,17 +94,17 @@ def _fallback_upstream_field(value):
                  or ("model" not in value and key not in ("messages", "input", "tools"))]
     if isinstance(value, (list, tuple)):
         for item in value:
-            field = _fallback_upstream_field(item)
+            field = _fallback_upstream_field(item, fields)
             if field:
                 return field
     return None
 
 
-def _client_fallback_upstream_field(data):
+def _client_fallback_upstream_field(data, fields):
     for source in (data, data.get("router_settings_override")):
         if isinstance(source, dict):
             for name in _FALLBACK_FIELDS:
-                field = _fallback_upstream_field(source.get(name))
+                field = _fallback_upstream_field(source.get(name), fields)
                 if field:
                     return field
     return None
@@ -131,6 +136,14 @@ def _session_header(headers):
 
 class OpenCodeGuard(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+        # Every model, not only Go. Without a model no deployment key can be
+        # picked, which is the only case left open for the routes above.
+        if data.get(_PROVIDER_FIELD) is not None and (
+            data.get("model") or not _proxy_sets_provider(call_type)
+        ):
+            raise HTTPException(400, "Client requests must not set " + _PROVIDER_FIELD)
+        if _client_fallback_upstream_field(data, (_PROVIDER_FIELD,)):
+            raise HTTPException(400, "Client fallbacks must not set " + _PROVIDER_FIELD)
         requested = data.get("model", "")
         # An auxiliary alias is only valid as the single, exact model name.
         if not (isinstance(requested, str) and requested in _AUXILIARY_MODELS) and any(
@@ -149,9 +162,7 @@ class OpenCodeGuard(CustomLogger):
         # Go chat traffic, as primary or as retry target. Auxiliary requests
         # lose all client fallbacks below instead.
         if model not in _AUXILIARY_MODELS and (_is_go(names) or _is_go(targets)):
-            if data.get("custom_llm_provider") is not None:
-                raise HTTPException(400, "Client requests must not set custom_llm_provider")
-            field = _client_fallback_upstream_field(data)
+            field = _client_fallback_upstream_field(data, _FALLBACK_UPSTREAM_FIELDS)
             if field:
                 raise HTTPException(400, "Client fallbacks must not set " + field)
         if not _is_go(names):

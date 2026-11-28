@@ -211,7 +211,7 @@ class GuardTests(unittest.TestCase):
         headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
         chat = "go-glm-5.3-flash"
         for upstream in ("api_key", "api_base", "base_url", "extra_headers", "headers",
-                         "provider_specific_header", "custom_llm_provider"):
+                         "provider_specific_header"):
             entry = {"model": chat, upstream: "caller-value"}
             for field in ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks"):
                 for value in (
@@ -253,24 +253,45 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(data["extra_body"], {"a": 1})
         self.assertEqual(data["fallbacks"], content)
 
-    def test_custom_llm_provider_rejected_for_go_chat(self):
+    def assert_provider_rejected(self, model, call_type="acompletion", source="requests",
+                                 **fields):
         headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
-        for model, fields in (
-            ("go-glm-5.3", {}),
-            ("opencode_go/glm-5.3", {}),
-            (["chat-x", "go-glm-5.3"], {}),
-            ("chat-gpt-6-luna", {"fallbacks": ["go-glm-5.3"]}),
-        ):
-            with self.subTest(model=model), self.assertRaises(HTTPException) as error:
-                self.request(headers, model, custom_llm_provider="openrouter", **fields)
-            self.assertEqual(error.exception.status_code, 400)
-            self.assertEqual(error.exception.detail,
-                             "Client requests must not set custom_llm_provider")
-        data = self.request({}, "chat-gpt-6-luna", custom_llm_provider="openrouter")
-        self.assertEqual(data["custom_llm_provider"], "openrouter")
+        with self.assertRaises(HTTPException) as error:
+            self.request(headers, model, call_type, **fields)
+        self.assertEqual(error.exception.status_code, 400)
+        self.assertEqual(error.exception.detail,
+                         "Client " + source + " must not set custom_llm_provider")
+
+    def test_custom_llm_provider_rejected_for_every_model(self):
+        headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
+        for model in ("go-glm-5.3", "opencode_go/glm-5.3", ["chat-x", "go-glm-5.3"],
+                      "chat-gpt-6-luna", "chat-glm-5.3-flash", "x,chat-gpt-6-luna", "unknown"):
+            with self.subTest(model=model):
+                self.request(headers, model)
+                for value in ("openrouter", ""):
+                    self.assert_provider_rejected(model, custom_llm_provider=value)
         for model, call_types in AUXILIARY_CALLS.items():
-            data = self.request({}, model, call_types[0], custom_llm_provider="openrouter")
-            self.assertNotIn("custom_llm_provider", data)
+            self.assert_provider_rejected(model, call_types[0], custom_llm_provider="openai")
+        self.assert_provider_rejected(None, "aget_responses", custom_llm_provider="openai")
+
+    def test_custom_llm_provider_in_fallback_entry_rejected_for_every_model(self):
+        entry = {"model": "chat-gpt-6-luna", "custom_llm_provider": "openrouter"}
+        for field in ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks"):
+            for value in ([entry], entry, [{"custom_llm_provider": None}],
+                          [{"chat-x": [entry]}], [{"model": "chat-x", field: [entry]}]):
+                for fields in ({field: value}, {"router_settings_override": {field: value}}):
+                    for model in ("chat-glm-5.3-flash", "go-glm-5.3"):
+                        with self.subTest(model=model, fields=fields):
+                            self.assert_provider_rejected(model, source="fallbacks", **fields)
+
+    def test_proxy_set_provider_without_model_allowed(self):
+        for call_type in ("alist_skills", "acreate_skill", "acreate_container",
+                          "alist_container_files", "avideo_list", "avideo_status"):
+            with self.subTest(call_type=call_type):
+                data = self.request({}, "", call_type, custom_llm_provider="openai")
+                self.assertEqual(data["custom_llm_provider"], "openai")
+                self.assert_provider_rejected(
+                    "chat-gpt-6-luna", call_type, custom_llm_provider="openai")
 
     def test_chat_fallback_keeps_guard_headers(self):
         headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
