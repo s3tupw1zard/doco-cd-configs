@@ -417,9 +417,8 @@ response with a temporary auxiliary key that has no Milvus rights (section 5.8).
 Run the smoke script **without** `--dimensions` first and read the printed
 dimension; `--dimensions go-qwen3-embedding-8b=4096` only asserts an expectation
 (`[unverified]` until measured), it does not measure anything. Do not create the
-collection before Q7b is answered and the measured dimension is known. Create
-the temporary key ad hoc with the #1348 recipe and delete it; step 7 does not
-issue it.
+collection before the measured dimension is known. Create the temporary key ad
+hoc with the #1348 recipe and delete it; step 7 does not issue it.
 
 |Property|Value|
 |---|---|
@@ -440,13 +439,18 @@ issue it.
 |`namespace`|`VARCHAR(256)`|
 |`generation`|`INT64`|
 |`content_hash`|`VARCHAR(64)`|
-|`language`|not specified (Q7b)|
-|`chunk_type`|not specified (Q7b)|
-|`file_path`|not specified (Q7b)|
-|`start_line`|not specified (Q7b)|
-|`end_line`|not specified (Q7b)|
+|`language`|`VARCHAR(32)`, NOT NULL; empty string if unknown|
+|`chunk_type`|`VARCHAR(64)`, NOT NULL|
+|`file_path`|`VARCHAR(1024)`, NOT NULL, relative|
+|`start_line`|`INT64`, NOT NULL, 1-based inclusive|
+|`end_line`|`INT64`, NOT NULL, 1-based inclusive|
 |`deleted`|`BOOL`, default `false`|
 |`embedding`|float vector, 4096|
+
+All scalar fields are `NOT NULL` (Milvus's default `nullable: false`); string
+fields store an empty string when the value is unknown. `enable_dynamic_field` is
+`false`. These types, lengths and constraints are the answered Q7b from the
+Codesearch schema decision, confirmed by the Codesearch lead.
 
 - **There is no text field.** Code content stays local; results are mapped back
   through `chunk_uid` / `chunk_id`. File paths and project identifiers are still
@@ -455,14 +459,13 @@ issue it.
   not replace the client contract: set `deleted` on every entity.
 - A model with a different dimension needs its **own collection**. `model_fp` only
   prevents mixing vectors of the same dimension.
-- Do not create the collection before Q7b is answered: a wrong field type means
-  a new collection.
+- A later change to a field type or length means a new collection; the schema
+  above is fixed.
 
 As `root` on the Docker host, create `codesearch_chunks_v1` with its indexes and
 load it. Milvus reports most errors as HTTP 200, so the helper below checks
-`"code":0` and aborts otherwise. The types marked `[proposed]` follow Q7b;
-replace them with the Q7b answer before running, because a different type means
-a new collection.
+`"code":0` and aborts otherwise. The field types follow the answered Q7b
+(Codesearch schema decision).
 
 ```bash
 export PROXY_HOST='<proxy-host>'
@@ -479,7 +482,7 @@ milvus_root() { # path json
     return 1
   fi
 }
-milvus_root collections/create '{"collectionName":"codesearch_chunks_v1","schema":{"autoId":false,"enableDynamicField":false,"fields":[{"fieldName":"chunk_uid","dataType":"VarChar","isPrimary":true,"elementTypeParams":{"max_length":"512"}},{"fieldName":"chunk_id","dataType":"Int64"},{"fieldName":"model_fp","dataType":"VarChar","elementTypeParams":{"max_length":"128"}},{"fieldName":"project_id","dataType":"VarChar","elementTypeParams":{"max_length":"256"}},{"fieldName":"namespace","dataType":"VarChar","elementTypeParams":{"max_length":"256"}},{"fieldName":"generation","dataType":"Int64"},{"fieldName":"content_hash","dataType":"VarChar","elementTypeParams":{"max_length":"64"}},{"fieldName":"language","dataType":"VarChar","elementTypeParams":{"max_length":"32"}},{"fieldName":"chunk_type","dataType":"VarChar","elementTypeParams":{"max_length":"32"}},{"fieldName":"file_path","dataType":"VarChar","elementTypeParams":{"max_length":"1024"}},{"fieldName":"start_line","dataType":"Int64"},{"fieldName":"end_line","dataType":"Int64"},{"fieldName":"deleted","dataType":"Bool","defaultValue":false},{"fieldName":"embedding","dataType":"FloatVector","elementTypeParams":{"dim":"4096"}}]},"indexParams":[{"fieldName":"embedding","indexName":"embedding","metricType":"COSINE","params":{"index_type":"AUTOINDEX"}}]}'
+milvus_root collections/create '{"collectionName":"codesearch_chunks_v1","schema":{"autoId":false,"enableDynamicField":false,"fields":[{"fieldName":"chunk_uid","dataType":"VarChar","isPrimary":true,"elementTypeParams":{"max_length":"512"}},{"fieldName":"chunk_id","dataType":"Int64"},{"fieldName":"model_fp","dataType":"VarChar","elementTypeParams":{"max_length":"128"}},{"fieldName":"project_id","dataType":"VarChar","elementTypeParams":{"max_length":"256"}},{"fieldName":"namespace","dataType":"VarChar","elementTypeParams":{"max_length":"256"}},{"fieldName":"generation","dataType":"Int64"},{"fieldName":"content_hash","dataType":"VarChar","elementTypeParams":{"max_length":"64"}},{"fieldName":"language","dataType":"VarChar","elementTypeParams":{"max_length":"32"}},{"fieldName":"chunk_type","dataType":"VarChar","elementTypeParams":{"max_length":"64"}},{"fieldName":"file_path","dataType":"VarChar","elementTypeParams":{"max_length":"1024"}},{"fieldName":"start_line","dataType":"Int64"},{"fieldName":"end_line","dataType":"Int64"},{"fieldName":"deleted","dataType":"Bool","defaultValue":false},{"fieldName":"embedding","dataType":"FloatVector","elementTypeParams":{"dim":"4096"}}]},"indexParams":[{"fieldName":"embedding","indexName":"embedding","metricType":"COSINE","params":{"index_type":"AUTOINDEX"}}]}'
 for field in namespace project_id generation model_fp deleted language; do
   milvus_root indexes/create "{\"collectionName\":\"codesearch_chunks_v1\",\"fieldName\":\"$field\",\"indexName\":\"${field}_idx\",\"params\":{\"index_type\":\"INVERTED\"}}"
 done
@@ -488,11 +491,11 @@ unset ROOT_PASSWORD
 unset -f milvus_root
 ```
 
-The `[proposed]` types are `language` `VarChar(32)`, `chunk_type` `VarChar(32)`,
-`file_path` `VarChar(1024)`, and `start_line` / `end_line` `Int64`. Confirm them
-against Q7b; `file_path` keeps its optional index. The request shape itself is
-`[unverified]` until the first run; a schema error comes back as a non-zero
-`code`.
+The five types above are confirmed by the Codesearch lead: `language`
+`VarChar(32)`, `chunk_type` `VarChar(64)`, `file_path` `VarChar(1024)`,
+`start_line` / `end_line` `Int64`, all NOT NULL, `file_path` relative; `file_path`
+keeps its optional index. The request shape itself is `[unverified]` until the
+first run; a schema error comes back as a non-zero `code`.
 
 Then grant the collection:
 
@@ -888,9 +891,9 @@ Finally remove all test memories, test skills, probe data and temporary keys.
 
 ## 6. Open questions
 
-|ID|Question|Blocks|
-|---|---|---|
-|Q7b|Types, lengths and nullability of `language`, `chunk_type`, `file_path`, `start_line`, `end_line`? Is the dynamic field disabled?|step 6|
+None blocking. Q7b (types, lengths and nullability of the collection fields,
+dynamic field off) was answered by the Codesearch lead; the schema in step 6
+incorporates it.
 
 Pending user decision, not blocking: whether to clean up spend-log rows already
 stored with content (count them first, section 3).
