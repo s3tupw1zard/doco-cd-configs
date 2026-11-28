@@ -198,6 +198,21 @@ echo "${REPLY_BODY:-{\\"code\\":0,\\"data\\":[]\\}}"
 """
 
 
+class GateDocTests(unittest.TestCase):
+    def test_rbac_check_requests_are_valid_and_complete(self):
+        gate = (VECTOR / "README.md").read_text().split("## Go-live gate", 1)[1].split("## Access model", 1)[0]
+        calls = re.findall(r"^ *milvus (ro|root) (\S+) +'(.*)'$", gate, re.M)
+        for _, _, body in calls:
+            json.loads(body)
+        self.assertEqual(
+            {path for user, path, _ in calls if user == "ro"},
+            {f"entities/{name}" for name in ("search", "query", "get", "insert", "upsert", "delete")}
+            | {"collections/drop"},
+        )
+        for privilege in ("Insert", "Upsert", "Delete", "DropCollection"):
+            self.assertIn(f"Privilege{privilege}", gate)
+
+
 class AdminScriptTests(unittest.TestCase):
     def run_admin(self, *args, reply=None):
         with tempfile.TemporaryDirectory() as directory:
@@ -243,6 +258,19 @@ class AdminScriptTests(unittest.TestCase):
         self.assertEqual(created, {"litellm_codesearch_rw": "rwpw", "litellm_codesearch_ro": "ropw"})
         for secret in ("rootpw", "rwpw", "ropw"):
             self.assertNotIn(secret, argv + result.stdout + result.stderr)
+
+    def test_repeated_init_creates_nothing(self):
+        existing = '{"code":0,"data":["litellm_codesearch_rw","litellm_codesearch_ro"]}'
+        result, requests, _ = self.run_admin("init", reply=existing)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual({url for url, _ in requests}, {"roles/list", "users/list", "users/grant_role"})
+
+    def test_revoke_mirrors_grant(self):
+        _, granted, _ = self.run_admin("grant", "chunks_v1")
+        result, revoked, _ = self.run_admin("revoke", "chunks_v1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual({url for url, _ in revoked}, {"roles/revoke_privilege_v2"})
+        self.assertEqual([body for _, body in revoked], [body for _, body in granted])
 
     def test_purge_deletes_only_soft_deleted_then_compacts(self):
         result, requests, _ = self.run_admin("purge", "chunks_v1")

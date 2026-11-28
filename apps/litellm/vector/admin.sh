@@ -5,8 +5,9 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'USAGE'
-Usage: admin.sh init                create the LiteLLM roles and users (idempotent)
-       admin.sh grant COLLECTION    grant a collection to the codesearch users
+Usage: admin.sh init                create the LiteLLM roles and users (safe to repeat)
+       admin.sh grant COLLECTION    grant a collection to the codesearch users (safe to repeat)
+       admin.sh revoke COLLECTION   revoke those grants again (safe to repeat)
        admin.sh purge COLLECTION    hard-delete soft-deleted entities, flush, compact
 USAGE
   exit 2
@@ -49,19 +50,19 @@ password_from_litellm() {
   printf '%s' "${token#*:}"
 }
 
-grant() { # role collection privilege...
-  local role=$1 collection=$2 privilege
-  shift 2
+privileges() { # grant|revoke role collection privilege...
+  local action=$1 role=$2 collection=$3 privilege
+  shift 3
   for privilege in "$@"; do
-    api roles/grant_privilege_v2 "{\"roleName\":\"$role\",\"dbName\":\"default\",\"collectionName\":\"$collection\",\"privilege\":\"$privilege\"}" >/dev/null
+    api "roles/${action}_privilege_v2" "{\"roleName\":\"$role\",\"dbName\":\"default\",\"collectionName\":\"$collection\",\"privilege\":\"$privilege\"}" >/dev/null
   done
-  echo "Granted on $collection to $role: $*"
+  echo "${action^} on $collection for $role: $*"
 }
 
 command=${1:-}
 case "$command" in
   init) [[ $# -eq 1 ]] || usage ;;
-  grant | purge)
+  grant | revoke | purge)
     [[ $# -eq 2 ]] || usage
     [[ $2 =~ ^[A-Za-z_][A-Za-z0-9_]{0,254}$ ]] || { echo "Invalid collection name" >&2; exit 2; }
     ;;
@@ -77,10 +78,10 @@ case "$command" in
     ensure_user "$RW" "$rw_password"
     ensure_user "$RO" "$ro_password"
     ;;
-  grant)
+  grant | revoke)
     # Deliberately no Delete, Drop or schema privileges.
-    grant "$RW" "$2" Search Query Insert Upsert
-    grant "$RO" "$2" Search Query
+    privileges "$command" "$RW" "$2" Search Query Insert Upsert
+    privileges "$command" "$RO" "$2" Search Query
     ;;
   purge)
     api entities/delete "{\"collectionName\":\"$2\",\"filter\":\"deleted == true\"}"

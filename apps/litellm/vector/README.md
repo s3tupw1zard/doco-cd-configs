@@ -5,8 +5,8 @@ Self-hosted Milvus 2.6 standalone (with etcd and MinIO), deployed by Doco-CD as 
 the LiteLLM pass-through `https://api.s3tupw1zard.dev/milvus/...` with a restricted
 virtual key. There are no host ports.
 
-Nothing here has been run against a live Milvus yet. Complete the checks under
-"Verification after deployment" before relying on it.
+Nothing here has been run against a live Milvus yet. Pass the "Go-live gate"
+before registering any alias or issuing any virtual key.
 
 ## Before merging
 
@@ -63,26 +63,129 @@ Compose cannot enforce the `--internal` flag of the external network. Check it:
 
     docker network inspect milvus-api --format '{{.Internal}}'
 
-## First deployment
+## Go-live gate (mandatory, in this order)
 
-Once all containers are healthy, on the Docker host:
+Index permissions are not a security boundary for Milvus; enforce least privilege
+with dedicated Milvus RBAC users. In particular, **the `_ro` alias is not a write
+protection** until step 3 has proven that Milvus itself rejects writes by the
+read-only user. Do not start a step before the previous one has succeeded.
+
+### 1. Deploy without virtual keys
+
+Deploy the stack. Issue no virtual key with Milvus index permissions and register
+no index alias (`/v1/indexes`) for these stores. All containers must be healthy.
+
+### 2. Create the users
+
+On the Docker host:
 
     bash apps/litellm/vector/admin.sh init
 
-## Access model
+It is safe to repeat: roles and users are created only if missing and the role
+assignment is a no-op the second time. It never changes the password of an
+existing user and never removes a role or privilege.
 
-Index permissions are not a security boundary for Milvus; enforce least privilege
-with dedicated Milvus RBAC users.
+### 3. Prove RBAC directly against Milvus
+
+These requests run inside the `milvus` container, so LiteLLM is not in the path.
+Enter the passwords from Infisical `/milvus` (`MILVUS_CODESEARCH_RO_PASSWORD`,
+`MILVUS_ROOT_PASSWORD`). Run in bash on the Docker host:
+
+    read -rsp 'RO password: ' RO_PASSWORD; echo
+    read -rsp 'Root password: ' ROOT_PASSWORD; echo
+    milvus() { # ro|root path json
+      local login="litellm_codesearch_ro:$RO_PASSWORD"
+      [[ $1 == root ]] && login="root:$ROOT_PASSWORD"
+      printf 'header = "Authorization: Bearer %s"\n' "$login" |
+        docker exec -i milvus curl -sS --config - -H 'Content-Type: application/json' \
+          -w '\nHTTP %{http_code}\n' -d "$3" "http://localhost:19530/v2/vectordb/$2"
+    }
+
+**Setup.** A throwaway collection with one row; never use a collection with real
+data, because a failing check really deletes or drops. If `rbac_check` already
+exists, stop and find out why. Both requests must return `"code":0`.
+
+    milvus root collections/create '{"collectionName":"rbac_check","schema":{"autoId":false,"enableDynamicField":false,"fields":[{"fieldName":"id","dataType":"Int64","isPrimary":true},{"fieldName":"vector","dataType":"FloatVector","elementTypeParams":{"dim":"4"}},{"fieldName":"deleted","dataType":"Bool"}]},"indexParams":[{"fieldName":"vector","indexName":"vector","metricType":"L2"}]}'
+    milvus root entities/insert '{"collectionName":"rbac_check","data":[{"id":1,"vector":[0.1,0.2,0.3,0.4],"deleted":false}]}'
+    bash apps/litellm/vector/admin.sh grant rbac_check
+
+**Exact rights.** The first request must list only the role
+`litellm_codesearch_ro`. The second must list only `Search` and `Query`, on
+collections in `default` that you granted. The third must list only
+`DescribeCollection`, `ListAliases` and `IndexDetail`.
+
+    milvus root users/describe '{"userName":"litellm_codesearch_ro"}'
+    milvus root roles/describe '{"roleName":"litellm_codesearch_ro","dbName":"*"}'
+    milvus root roles/describe '{"roleName":"public","dbName":"*"}'
+
+**Reads must work:** `HTTP 200`, `"code":0` and the row with `id` 1 in `data`.
+
+    milvus ro entities/search '{"collectionName":"rbac_check","data":[[0.1,0.2,0.3,0.4]],"annsField":"vector","limit":1,"outputFields":["id"],"consistencyLevel":"Strong"}'
+    milvus ro entities/query  '{"collectionName":"rbac_check","filter":"id == 1","outputFields":["id"],"consistencyLevel":"Strong"}'
+    milvus ro entities/get    '{"collectionName":"rbac_check","id":[1],"outputFields":["id"],"consistencyLevel":"Strong"}'
+
+**Writes must be denied.** Run them in this order:
+
+    milvus ro entities/insert '{"collectionName":"rbac_check","data":[{"id":2,"vector":[0.1,0.2,0.3,0.4],"deleted":false}]}'
+    milvus ro entities/upsert '{"collectionName":"rbac_check","data":[{"id":1,"vector":[0.4,0.3,0.2,0.1],"deleted":true}]}'
+    milvus ro entities/delete '{"collectionName":"rbac_check","filter":"id == 1"}'
+    milvus ro collections/drop '{"collectionName":"rbac_check"}'
+
+Each must answer `HTTP 403` with a body of this form:
+
+    {"code":65535,"message":"rpc error: code = PermissionDenied desc = PrivilegeInsert: permission deny to litellm_codesearch_ro in the `default` database"}
+
+The privilege named is, in order, `PrivilegeInsert`, `PrivilegeUpsert`,
+`PrivilegeDelete` and `PrivilegeDropCollection` (for drop, the database in the
+message may differ). This form was derived from the v2.6.27 source and has not
+been observed on a running instance.
+
+**Anything else fails the gate**, including `HTTP 200` with a non-zero `code`
+(the request was rejected for another reason, so RBAC was not tested), `HTTP 401`
+(wrong password) and a different error text. Do not continue; investigate.
+
+**Confirm and clean up.** The query must still return exactly row 1 with
+`"deleted":false`. Then revoke the grants before dropping the collection.
+
+    milvus root entities/query '{"collectionName":"rbac_check","filter":"id >= 0","outputFields":["id","deleted"],"consistencyLevel":"Strong"}'
+    bash apps/litellm/vector/admin.sh revoke rbac_check
+    milvus root collections/drop '{"collectionName":"rbac_check"}'
+    unset RO_PASSWORD ROOT_PASSWORD; unset -f milvus
+
+Also confirm that delete and drop are denied for `litellm_codesearch_rw` and that
+neither user can read an ungranted collection.
+
+### 4. Only now: aliases and virtual keys
+
+Register collections and aliases and issue keys as described under "Registering a
+collection". Repeat step 3 after every Milvus image update, metadata restore or
+manual RBAC change.
+
+## Access model
 
 | LiteLLM store | Milvus user | Privileges per granted collection |
 | --- | --- | --- |
 | `milvus-codesearch-rw` | `litellm_codesearch_rw` | Search, Query, Insert, Upsert |
 | `milvus-codesearch-ro` | `litellm_codesearch_ro` | Search, Query |
 
-Neither user may delete entities or create, change or drop collections. All
-collections granted to one user form **one trust domain**: assume that any key with
-access to one of them can reach all of them at that user's level. A project or
-tenant that must be isolated needs its own Milvus users, passwords and LiteLLM
+Neither user is granted deleting entities or creating, changing or dropping
+collections. The read-only user is granted no data or schema write, but Milvus
+gives every user more than the table shows:
+
+- Through the built-in `public` role: `DescribeCollection`, `ListAliases` and
+  `IndexDetail` on all collections.
+- Inherently: managing its own user (including changing its own password), reading
+  its own grants, and calls that require no privilege, such as listing databases
+  or checking whether a collection exists.
+
+This is based on the v2.6.27 source for the REST API; gRPC calls were not audited.
+
+`admin.sh grant` and `revoke` are safe to repeat. `grant` only adds: it does not
+remove privileges that someone granted by hand.
+
+All collections granted to one user form **one trust domain**: assume that any
+key with access to one of them can reach all of them at that user's level. A
+project or tenant that must be isolated needs its own Milvus users, passwords and LiteLLM
 stores, not just another index.
 
 Never give agents the LiteLLM master key, a proxy-admin key or the Milvus root
@@ -94,7 +197,7 @@ cannot, so these entries cannot be used to search data through
 
 ## Registering a collection
 
-All steps are administrative.
+All steps are administrative. Steps 3 and 4 require a passed go-live gate.
 
 1. Create the collection as `root`, with the schema, index and load state the
    client needs, in the **`default` database** and with a globally unique name. The
@@ -169,14 +272,12 @@ Back up first if the data cannot be re-indexed. Nothing schedules this.
 
 ## Verification after deployment
 
-The direct RBAC checks below are a precondition for issuing any virtual key.
+In addition to the go-live gate:
 
 - All three containers are healthy; `docker port milvus` prints nothing.
 - Unauthenticated and default-password (`root:Milvus`) requests are rejected.
 - With a writer key: upsert and search succeed. With a reader key on `_ro`:
   search succeeds, upsert is rejected, and so is any use of the read-write alias.
-- As each LiteLLM user directly in Milvus: delete and drop are rejected, as is
-  access to an ungranted collection; the read-only user cannot insert or upsert.
 - `milvus-api` is internal, and the two networks have exactly the members above.
 - The soft-delete filter hides deleted entities; `purge` removes them.
 - Restart the stack and confirm data and users persist.
