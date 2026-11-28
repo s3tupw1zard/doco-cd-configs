@@ -153,12 +153,18 @@ memories automatically. Use a dedicated user/team identity and
 project-prefixed keys; test isolation. Never persist secrets or raw
 session/tool transcripts by default. Retrieved text is untrusted data.
 
-For private semantic storage, Doco-CD deploys Qdrant in the separate
-agent-vectors stack. Provision /qdrant/QDRANT_API_KEY in Infisical prod
-before merging; see [memory/README.md](memory/README.md).
-No automatic RAG, semantic response caching or prompt injection is enabled.
-This preserves Go prompt caching and prevents unintended cross-project
-retrieval. No existing database changes.
+The Qdrant-backed `litellm-vector` stack is being decommissioned in two stages
+(see the root README): this change arms Doco-CD destruction for the stack, and
+the follow-up change removes the stack entry and `memory/` after the teardown
+is confirmed. Afterwards delete `/litellm/qdrant/QDRANT_API_KEY` in Infisical
+prod, delete `/qdrant/QDRANT_API_KEY` if present, and revoke Doco-CD read
+access to `/qdrant`. No vector-store backend is
+configured. A vector-store backend for private semantic storage is currently
+being evaluated; none has been decided on yet.
+LiteLLM's native PostgreSQL-backed /v1/memory CRUD remains available without
+any additional stack. No automatic RAG, semantic response caching or prompt
+injection is enabled. This preserves Go prompt caching and prevents
+unintended cross-project retrieval. No existing database changes.
 
 References:
 - https://opencode.ai/docs/console/go/

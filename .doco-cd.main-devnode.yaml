@@ -65,6 +65,10 @@ compose_files:
   - compose.vector.yaml
 remove_orphans: false
 force_image_pull: false
+destroy:
+  enabled: true
+  remove_volumes: true
+  remove_images: true
 external_secrets:
   QDRANT_API_KEY: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/litellm/qdrant/QDRANT_API_KEY
 ---
