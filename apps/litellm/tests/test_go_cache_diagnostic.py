@@ -29,6 +29,25 @@ class CacheDiagnosticTests(unittest.TestCase):
         self.assertEqual(metric(result)["cache_hit_pct"], 95)
         self.assertEqual(metric(result)["allowance"], 0.012)
 
+    def test_stream_keeps_go_metadata_from_earlier_usage(self):
+        raw = sse(
+            {"choices": [{"index": 0, "delta": {"content": "OK"},
+                          "finish_reason": "stop"}],
+             "usage": {"opencode": {"list_cost": 0.01, "allowance": 0.012}}},
+            {"choices": [], "usage": {"prompt_tokens": 100,
+                 "completion_tokens": 2, "cost": 0.01}})
+        values = metric(parse_stream(raw))
+        self.assertEqual(values["usage_cost"], 0.01)
+        self.assertEqual(values["list_cost"], 0.01)
+        self.assertEqual(values["allowance"], 0.012)
+        self.assertEqual(values["go_metadata_sources"], ["usage.opencode"])
+
+    def test_standard_cost_does_not_imply_go_allowance(self):
+        values = metric({"usage": {"prompt_tokens": 100, "cost": 0.01}})
+        self.assertEqual(values["usage_cost"], 0.01)
+        self.assertIsNone(values["allowance"])
+        self.assertEqual(values["go_metadata_sources"], [])
+
     def test_incomplete_stream_rejected(self):
         with self.assertRaises(SystemExit):
             parse_stream(sse({"choices": [{"index": 0, "delta": {},
