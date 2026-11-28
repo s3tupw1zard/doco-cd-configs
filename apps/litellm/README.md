@@ -157,7 +157,8 @@ The Qdrant-backed `litellm-vector` stack is being decommissioned in two stages
 (see the root README): this change arms Doco-CD destruction for the stack, and
 the follow-up change removes the stack entry and `memory/` after the teardown
 is confirmed. Afterwards delete `/litellm/qdrant/QDRANT_API_KEY` in Infisical
-prod and revoke Doco-CD read access to `/qdrant`. No vector-store backend is
+prod, delete `/qdrant/QDRANT_API_KEY` if present, and revoke Doco-CD read
+access to `/qdrant`. No vector-store backend is
 configured. A vector-store backend for private semantic storage is currently
 being evaluated; none has been decided on yet.
 LiteLLM's native PostgreSQL-backed /v1/memory CRUD remains available without
