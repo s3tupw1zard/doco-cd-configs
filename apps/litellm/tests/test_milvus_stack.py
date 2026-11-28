@@ -53,12 +53,30 @@ class ComposeTests(unittest.TestCase):
                 self.assertNotIn("network_mode", service)
 
     def test_network_isolation(self):
-        self.assertTrue(STACK["networks"]["backend"]["internal"])
+        # Project-scoped and internal: no name or external flag other stacks could join by.
+        self.assertEqual(STACK["networks"]["backend"], {"internal": True})
         self.assertEqual(STACK["networks"]["api"], {"name": "milvus-api", "external": True})
         self.assertEqual(STACK["services"]["etcd"]["networks"], ["backend"])
         self.assertEqual(STACK["services"]["minio"]["networks"], ["backend"])
         self.assertIn("milvus-api", LITELLM["services"]["litellm"]["networks"])
         self.assertTrue(LITELLM["networks"]["milvus-api"]["external"])
+
+    def test_litellm_cannot_reach_etcd_or_minio(self):
+        members = {}
+        for path in sorted((ROOT / "apps").rglob("*compose*.y*ml")):
+            document = yaml.safe_load(path.read_text())
+            names = {key: (value or {}).get("name", key) for key, value in document.get("networks", {}).items()}
+            for service, definition in document.get("services", {}).items():
+                for key in definition.get("networks", []):
+                    name = names.get(key, key)
+                    if path.parent == VECTOR and key == "backend":
+                        name = "milvus_backend"
+                    if name.startswith("milvus"):
+                        members.setdefault(name, set()).add(service)
+        self.assertEqual(members, {
+            "milvus-api": {"litellm", "milvus"},
+            "milvus_backend": {"etcd", "minio", "milvus"},
+        })
 
     def test_authentication_enabled_and_credentials_only_from_environment(self):
         env = STACK["services"]["milvus"]["environment"]

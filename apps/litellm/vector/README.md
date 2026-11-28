@@ -36,12 +36,32 @@ secrets below, so its redeployment fails if either is missing.
 | `MILVUS_CODESEARCH_RW_PASSWORD` | LiteLLM |
 | `MILVUS_CODESEARCH_RO_PASSWORD` | LiteLLM |
 
-etcd has no credentials. It and MinIO are only on the stack's internal backend
-network, which Milvus alone shares with them.
-
 The root password is applied only on first initialisation. Changing it, or either
 LiteLLM user's password, in Infisical later does not change it in Milvus; rotate it
 in Milvus as well.
+
+## Network topology
+
+Two separate internal networks:
+
+| Network | Members | Purpose |
+| --- | --- | --- |
+| `milvus-api` (external, created with `--internal`) | `litellm`, `milvus` | Milvus API |
+| `milvus_backend` (owned by this stack, `internal: true`) | `milvus`, `etcd`, `minio` | Metadata and object storage |
+
+LiteLLM is not on the backend network and cannot reach etcd or MinIO. Nothing else
+may join either network; adding a member requires reviewing this section.
+
+**Why etcd without authentication is acceptable:** only Milvus and MinIO share a
+network with it, it publishes no port and has no route to or from other stacks.
+This does not protect against the Docker host, anyone with access to the Docker
+daemon, or a compromised Milvus or MinIO container; all of these are trusted here
+(Milvus owns the etcd data anyway). If any other service ever needs this network,
+enable etcd authentication first. MinIO has credentials in addition.
+
+Compose cannot enforce the `--internal` flag of the external network. Check it:
+
+    docker network inspect milvus-api --format '{{.Internal}}'
 
 ## First deployment
 
@@ -51,8 +71,8 @@ Once all containers are healthy, on the Docker host:
 
 ## Access model
 
-Milvus RBAC is the security boundary. Do not rely on LiteLLM's endpoint or
-collection checks alone.
+Index permissions are not a security boundary for Milvus; enforce least privilege
+with dedicated Milvus RBAC users.
 
 | LiteLLM store | Milvus user | Privileges per granted collection |
 | --- | --- | --- |
@@ -149,12 +169,15 @@ Back up first if the data cannot be re-indexed. Nothing schedules this.
 
 ## Verification after deployment
 
+The direct RBAC checks below are a precondition for issuing any virtual key.
+
 - All three containers are healthy; `docker port milvus` prints nothing.
 - Unauthenticated and default-password (`root:Milvus`) requests are rejected.
 - With a writer key: upsert and search succeed. With a reader key on `_ro`:
-  search succeeds, upsert is rejected.
+  search succeeds, upsert is rejected, and so is any use of the read-write alias.
 - As each LiteLLM user directly in Milvus: delete and drop are rejected, as is
-  access to an ungranted collection; the read-only user cannot upsert.
+  access to an ungranted collection; the read-only user cannot insert or upsert.
+- `milvus-api` is internal, and the two networks have exactly the members above.
 - The soft-delete filter hides deleted entities; `purge` removes them.
 - Restart the stack and confirm data and users persist.
 
