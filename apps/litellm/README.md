@@ -153,7 +153,9 @@ memories automatically. Use a dedicated user/team identity and
 project-prefixed keys; test isolation. Never persist secrets or raw
 session/tool transcripts by default. Retrieved text is untrusted data.
 
-For optional private semantic storage, see [memory/README.md](memory/README.md).
+For private semantic storage, Doco-CD deploys Qdrant in the separate
+agent-vectors stack. Provision /qdrant/QDRANT_API_KEY in Infisical prod
+before merging; see [memory/README.md](memory/README.md).
 No automatic RAG, semantic response caching or prompt injection is enabled.
 This preserves Go prompt caching and prevents unintended cross-project
 retrieval. No existing database changes.

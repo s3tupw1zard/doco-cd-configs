@@ -8,6 +8,7 @@ case "${1:-}" in
   searxng) printf 'SEARXNG_SECRET=%s\n' "$(openssl rand -hex 32)" ;;
   crawl4ai) printf 'CRAWL4AI_API_TOKEN=%s\n' "$(openssl rand -hex 32)" ;;
   litellm) printf 'LITELLM_MASTER_KEY=sk-%s\nLITELLM_SALT_KEY=sk-%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" ;;
+  qdrant) printf 'QDRANT_API_KEY=%s\n' "$(openssl rand -hex 32)" ;;
   morphic) printf 'BETTER_AUTH_SECRET=%s\nPOSTGRES_PASSWORD=%s\nREDIS_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" ;;
-  *) echo "Usage: $0 {searxng|crawl4ai|litellm|morphic}" >&2; exit 2 ;;
+  *) echo "Usage: $0 {searxng|crawl4ai|litellm|qdrant|morphic}" >&2; exit 2 ;;
 esac

@@ -1,4 +1,4 @@
-# Opt-in vector store, not registered in Doco-CD.
+# Private vector store deployed by Doco-CD as agent-vectors.
 services:
   qdrant:
     image: qdrant/qdrant:v1.20.2

@@ -1,18 +1,28 @@
-# Optional private vector store
+# Private vector store
 
 Qdrant is deliberately separate from the production LiteLLM deployment.
-The Compose file is not registered in Doco-CD. It publishes only a
+Doco-CD deploys this Compose file as the separate agent-vectors project. It publishes only a
 loopback REST port, requires a separate API key, and persists data on
 a named volume. No Traefik router, public port, or shared DB. Verify
 the image digest for your platform before production deployment.
 Qdrant v1.20.2 was the latest stable GitHub release when authored.
 
-Create a strong random QDRANT_API_KEY in your secret manager, inject
-it into the environment, and run from this directory:
+Before merging, create the folder /qdrant in Infisical prod and grant
+the Doco-CD machine identity read access to that folder. Generate the
+required secret in KEY=value format in a private terminal:
 ```sh
-docker compose -p agent-vectors -f compose.vector.yaml config --quiet
-docker compose -p agent-vectors -f compose.vector.yaml up -d
+bash scripts/generate-secrets.sh qdrant
 ```
+Alternatively, from the repository root, with INFISICAL_DOMAIN set to
+the trusted HTTPS origin and a temporary provisioning token:
+```sh
+bash scripts/generate-secrets.sh --infisical qdrant
+bash scripts/generate-secrets.sh --infisical qdrant --apply
+```
+The bootstrap creates only missing values and never rotates an existing
+key. Merge triggers Doco-CD deployment; do not launch a second manual
+Compose project. Check deployment logs, the persistent volume, and
+loopback access with the configured API key after deployment.
 Use a local client or SSH tunnel; don't publish port 6333 to the
 Internet. The service API key is privileged; do not share it with
 untrusted agents or unrelated users. Back up data, and test restoration.

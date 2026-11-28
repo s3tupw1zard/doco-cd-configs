@@ -59,6 +59,15 @@ external_secrets:
   UI_USERNAME: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/litellm/UI_USERNAME
   UI_PASSWORD: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/litellm/UI_PASSWORD
 ---
+name: agent-vectors
+working_dir: apps/litellm/memory
+compose_files:
+  - compose.vector.yaml
+remove_orphans: false
+force_image_pull: false
+external_secrets:
+  QDRANT_API_KEY: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/qdrant/QDRANT_API_KEY
+---
 name: morphic
 working_dir: apps/morphic
 compose_files:
