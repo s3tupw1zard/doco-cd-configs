@@ -13,9 +13,9 @@ Written against `main` @ `9159601` and these unmerged pull requests:
 
 |Source|State when written|Provides|
 |---|---|---|
-|#1347 @ `114cadb`|open|Qdrant teardown, stage 1 (arms Doco-CD destruction)|
+|#1347 @ `c59b523`|open|Qdrant teardown, stage 1 (arms Doco-CD destruction)|
 |#1352 @ `99f1385`|draft, based on #1347's branch|Qdrant teardown, stage 2 (removes the stack entry)|
-|#1348 @ `c8af905`|draft|Auxiliary alias guard, restricted-key recipe, marketplace auth|
+|#1348 @ `e78c3db`|draft|Auxiliary alias guard, restricted-key recipe, marketplace auth, prompt storage off|
 |#1349 @ `df02007`|draft|`docs/litellm/agent-api-contracts.md`|
 |#1350 @ `b0a0ad8`|draft|Milvus stack, `apps/litellm/vector/` (guide, `admin.sh`), `/milvus` secrets|
 
@@ -46,7 +46,7 @@ services that need them. Never give an agent a proxy-admin key.
 |Identity|LiteLLM user|`models`|`allowed_routes`|Vector index grant|
 |---|---|---|---|---|
 |Autolearn storage (and Skills Hub submitter)|`<autolearn-user-id>`, role `internal_user`|`["go-text-embedding-3-small"]`, only so that the list is not empty|`["/v1/memory", "/skill-hub"]`|none|
-|Autolearn inference (also covers review and decisions)|`<autolearn-inference-user-id>` `[proposed]`|`["go-jev-1.14"]`|`["/v1/decisions"]`, optionally plus `"/v1/systemone"`|none|
+|Autolearn inference (also covers review and decisions)|`<autolearn-inference-user-id>` `[proposed]`|`["go-jev-1.14"]`|`["/v1/decisions", "/v1/models", "/model/info"]`, optionally plus `"/v1/systemone"`|none|
 |Codesearch (RW)|`<codesearch-rw-user-id>`|`["go-qwen3-embedding-8b"]`|`["/v1/embeddings", "/milvus"]`|`codesearch_chunks`: `["read", "write"]`|
 |Separate read-only consumer (RO), only if one exists|`<codesearch-ro-user-id>`|`["go-qwen3-embedding-8b"]`|`["/v1/embeddings", "/milvus"]`|`codesearch_chunks_ro`: `["read"]`|
 |Skill auto-approver (own service)|`<approver-user-id>`, role `proxy_admin`|one alias|`["/skill-hub/submissions"]` `[proposed]`|none|
@@ -91,8 +91,8 @@ index details, manage their own user). `[PR #1350]`
   approval rule below depends on this.
 - The inference key has no embeddings and no chat completions. The agent calls the
   **alias** `go-jev-1.14`, not an upstream model name.
-- `GET /v1/models` or `/model/info` are added to the inference key's
-  `allowed_routes` only if approved for a capability check. Default: not added.
+- `/v1/models` and `/model/info` are approved for this key, for reading (the
+  capability check).
 - No separate review or decision key exists.
 - The storage key submits to the Skills Hub; it cannot approve. A non-admin write
   creates a submission, which is published only after approval. `[source]`
@@ -108,19 +108,24 @@ requests implements it.**
 A submission is approved automatically only if **all** of these hold:
 
 1. `submitted_by` is the dedicated Autolearn submitter identity.
-2. The content is unchanged since submission. Approval is sent with
-   `expected_revision` set to the revision that was checked; an update in between
-   answers `409` and nothing is approved. Until Q11 is answered, also require
-   `revision` to be `0` (never edited).
-3. The skill is on the allowlist of managed skills.
-4. The submission is Markdown only (inspect the archive, not just the proposal).
-5. The hash and duplicate check passes.
-6. No hard exclusion applies: binaries, policy files, `AGENTS.md`, or
+2. The skill is on the allowlist of managed skills.
+3. The content is unchanged since it was checked. Approval is sent with
+   `expected_revision` set to the checked revision; an update in between answers
+   `409` and nothing is approved.
+4. It was never rejected.
+5. The submission is Markdown only (inspect the archive, not just the proposal).
+6. The hash and duplicate check passes.
+7. No hard exclusion applies: binaries, policy files, `AGENTS.md`, or
    instructions to circumvent rules.
 
-Everything else stays pending for a human decision. The approver uses its own
-admin key. #1349 still says a human admin approves; this rule is the narrow
-exception and #1349 should be updated to match.
+An edited submission (`revision` > 0) is not excluded for that reason alone.
+**Every other combination goes to a human.** The approver uses its own admin key.
+#1349 still says a human admin approves; this rule is the narrow exception and
+#1349 should be updated to match.
+
+**Ownership:** the allowlist, hashes, duplicate and rejection records belong to
+the Autolearn auto-approver service, as does its operation. None of that lives in
+this repository, which only provides the secret path and the key.
 
 If the approver service is built:
 
@@ -145,8 +150,11 @@ Two measures, both required:
 
 |Measure|Where|State|
 |---|---|---|
-|`general_settings.store_prompts_in_spend_logs: false`|proxy config, global|**Not in any listed pull request**; `main` and all of them set `true` (Q8)|
+|`general_settings.store_prompts_in_spend_logs: false`|proxy config, global|in #1348; `main` still sets `true`|
 |`"metadata": {"store_prompts_in_spend_logs": false}`|every issued key (defense in depth)|step 7|
+
+#1348's guard also removes the client header
+`litellm-disable-message-redaction`. `[PR #1348]`
 
 - The key setting wins over the global setting, including a global `true`.
   `[source]`
@@ -155,7 +163,9 @@ Two measures, both required:
   the database or set in the admin UI can differ from `config.yaml`. `[source]`
 - `/key/update` calls that send `metadata` must include the field again.
   `[unverified]`
-- Neither measure removes rows already written while storage was on.
+- Neither measure removes rows already written while storage was on. **They are
+  not deleted automatically.** Cleaning them up is a separate action that the user
+  has to decide on; this runbook does not perform it.
 
 **Residual limit: spend logs are not anonymous and not content-free by
 guarantee.** With prompt storage off, `LiteLLM_SpendLogs` still holds metadata,
@@ -167,9 +177,8 @@ and session ID are stored too, so clients must never put content into them. Erro
 messages and tracebacks are redacted by pattern only and may still echo input.
 `[source]` Other log destinations (container logs, callbacks) are not covered.
 
-Possible reductions, neither decided: create service users without an e-mail
-address; `general_settings.disable_requester_ip_address_logging: true`.
-`[proposed]` `[source]`
+**Decision:** e-mail and requester IP are kept for now and accepted as a
+documented residual limit.
 
 ## 2. Secret inventory
 
@@ -213,7 +222,8 @@ Manual values: `bash scripts/generate-secrets.sh --infisical litellm --apply --p
 ### 2.3 Virtual keys (manual, `/key/generate`)
 
 No script generates these. They are created through the LiteLLM admin API in
-step 7 of section 3. Variable names and paths are `[proposed]`.
+step 7 of section 3. The path convention is `/litellm/agents/<consumer>`;
+variable names and the consumer folder names are `[proposed]`.
 
 |Infisical path (`prod`)|Variables|Read access|
 |---|---|---|
@@ -223,12 +233,13 @@ step 7 of section 3. Variable names and paths are `[proposed]`.
 |`/litellm/agents/skill-approver`|`SKILL_APPROVER_ADMIN_KEY`|Approver service identity only|
 
 - One machine identity per consumer, **read only**, on exactly its own path.
-- `scripts/bootstrap-infisical.py` creates top-level folders only, so create these
-  folders manually. `[repo]`
-- **Gate before storing any key:** confirm in Infisical that the Doco-CD
-  identity's access to `/litellm`, and any other grant, does **not** include
-  subfolders. Otherwise Doco-CD can read agent and admin keys. If that cannot be
-  ensured, use a top-level tree `/agents/<consumer>` instead. `[unverified]`
+- **Doco-CD gets no read access to `/litellm/agents`.** These keys are not needed
+  as container environment variables.
+- The user creates the folders and secrets manually.
+  (`scripts/bootstrap-infisical.py` creates top-level folders only. `[repo]`)
+- **Gate before storing any key:** confirm in Infisical that no Doco-CD grant,
+  including the one on `/litellm`, reaches `/litellm/agents` or its subfolders.
+  If it cannot be excluded, stop and store no key. `[unverified]`
 
 ### 2.4 Removed with Qdrant `[PR #1347]`
 
@@ -242,7 +253,7 @@ before the previous gate passes. Merging to `main` deploys automatically.
 
 |Step|Action|Gate to continue|
 |---|---|---|
-|1|Test #1348 on staging, merge it|Deployed and healthy|
+|1|Test #1348 on staging, merge it|Deployed and healthy; prompt storage off; count of old content rows reported|
 |2|Network, secrets, host capacity (**before** merging #1350)|All three confirmed|
 |3|Rebase and merge #1350; Doco-CD deploys|All containers healthy; no keys, no aliases yet|
 |4|`admin.sh init`|Both Milvus users ready|
@@ -256,16 +267,24 @@ before the previous gate passes. Merging to `main` deploys automatically.
 
 ### Rebasing and conflicts
 
-- After each merge the following pull request's branch is rebased, by its owning
-  work session, on the coordinator's instruction.
-- Conflicts are resolved by the work session that owns the just-merged pull
-  request, not by the reviewer (see Q2a).
+The branch with the conflicts is always edited by the work session that owns the
+**following** pull request. The coordinator controls the order:
+
+1. Merge #1348.
+2. The Milvus session rebases `feature/milvus-vector-backend` onto `main` and
+   resolves the conflicts.
+3. Merge #1350.
+4. The Qdrant session rebases `feature/remove-qdrant-vector`, then
+   `feature/remove-litellm-vector-stack` (use `git rebase --onto` where the base
+   was squash-merged).
+
 - Conflicts found with `git merge-tree` on the commits in section 0:
   - #1348 with #1350: `apps/litellm/compose.litellm.yaml`.
   - #1350 with #1347 and with #1352: `README.md`,
     `scripts/bootstrap-infisical.py`, `scripts/generate-secrets.sh`. Keep
     `milvus`, drop `qdrant`.
   - #1348 with #1347 and #1352: none.
+- #1352 does not yet contain #1347's latest commit and needs that rebase anyway.
 - `config-revision` after #1348 and #1350 is **one combined value**, for example
   `go-auxiliary-v2-milvus-vector-v1` `[proposed]`. Keeping either side's value
   alone can leave the LiteLLM container with stale configuration.
@@ -275,7 +294,31 @@ before the previous gate passes. Merging to `main` deploys automatically.
 On `main` the guard does not restrict which endpoint an auxiliary alias serves and
 does not strip caller-supplied upstream fields. `[repo]` `[PR #1348]` #1348 is not
 live-tested: test it on a staging proxy before merging. Issue no auxiliary-alias
-key before it is deployed.
+key before it is deployed. #1348 also switches global prompt storage in spend
+logs off.
+
+### After deploying #1348: count stored content (read only)
+
+Rows written while prompt storage was on keep their content. After #1348 is
+deployed, count them and **report the number to the user**. **Delete or change
+nothing without the user's explicit word.** There is no automatic cleanup.
+
+The query below is a **placeholder template: check it against the live schema and
+the stored values before running it** (column names were read from the 1.111.0
+Prisma schema `[source]`; how an empty value is stored is `[unverified]`). Open a
+shell with `docker exec -it litellm-postgres psql -U litellm -d litellm`.
+
+```sql
+-- TEMPLATE, verify before running. Counts only; never select the contents.
+SELECT count(*)
+FROM "LiteLLM_SpendLogs"
+WHERE coalesce(messages::text, '')             NOT IN ('', 'null', '{}', '[]', '"{}"')
+   OR coalesce(response::text, '')             NOT IN ('', 'null', '{}', '[]', '"{}"')
+   OR coalesce(proxy_server_request::text, '') NOT IN ('', 'null', '{}', '[]', '"{}"');
+```
+
+The count covers the three columns only; error details in `metadata` are not
+included.
 
 ### Step 2: prerequisites for #1350
 
@@ -352,13 +395,38 @@ add `--dimensions go-qwen3-embedding-8b=4096`).
 |---|---|
 |Database, collection|`default`, `codesearch_chunks_v1`|
 |Alias|`codesearch_chunks` (RW store)|
+|Primary key|`chunk_uid`, `VARCHAR(512)`; contains namespace and generation|
 |Vector field (`annsField`)|`embedding`, dimension `4096` (Qwen3-Embedding-8B)|
-|`chunk_uid`|`VARCHAR`; contains namespace and generation|
-|`deleted`|`Bool`|
+|Metric|`COSINE`|
+|Vector index|`AUTOINDEX` recommended (no search parameters needed). If HNSW is chosen explicitly: `M=16`, `efConstruction=200`, search with `ef=64`|
+|Scalar indexes (`INVERTED`)|`namespace`, `project_id`, `generation`, `model_fp`, `deleted`, `language`; `file_path` optional|
 
+|Field|Type|
+|---|---|
+|`chunk_uid`|`VARCHAR(512)`, primary key|
+|`chunk_id`|`INT64`|
+|`model_fp`|`VARCHAR(128)`|
+|`project_id`|`VARCHAR(256)`|
+|`namespace`|`VARCHAR(256)`|
+|`generation`|`INT64`|
+|`content_hash`|`VARCHAR(64)`|
+|`language`|not specified (Q7b)|
+|`chunk_type`|not specified (Q7b)|
+|`file_path`|not specified (Q7b)|
+|`start_line`|not specified (Q7b)|
+|`end_line`|not specified (Q7b)|
+|`deleted`|`BOOL`, default `false`|
+|`embedding`|float vector, 4096|
+
+- **There is no text field.** Code content stays local; results are mapped back
+  through `chunk_uid` / `chunk_id`. File paths and project identifiers are still
+  stored in Milvus.
+- **Every search and query filters `deleted == false`.** The field default does
+  not replace the client contract: set `deleted` on every entity.
 - A model with a different dimension needs its **own collection**. `model_fp` only
   prevents mixing vectors of the same dimension.
-- The remaining schema, index and metric type are not defined here (Q7a).
+- Do not create the collection before Q7b is answered: a wrong field type means
+  a new collection.
 
 1. As `root`, create `codesearch_chunks_v1`, its index and load state.
 2. `bash apps/litellm/vector/admin.sh grant codesearch_chunks_v1`
@@ -387,8 +455,8 @@ periodic reload. `[PR #1350]`
 
 ### Step 7: spend logs and keys
 
-First deploy the global `store_prompts_in_spend_logs: false` (separate change,
-Q8). Complete the subfolder gate in section 2.3.
+Confirm that #1348's `store_prompts_in_spend_logs: false` is deployed. Complete
+the subfolder gate in section 2.3.
 
 Create users. **Always send `"auto_create_key": false`**: the default creates an
 additional key on `/user/new`. `[source]`
@@ -411,13 +479,13 @@ path from section 2.3; do not redirect it into a file in the repository.
 ```sh
 admin_post /key/generate '{"key_alias":"autolearn-storage","user_id":"<autolearn-user-id>","models":["go-text-embedding-3-small"],"allowed_routes":["/v1/memory","/skill-hub"],"metadata":{"store_prompts_in_spend_logs":false}}' | jq -r '"AUTOLEARN_STORAGE_KEY=" + .key'
 
-admin_post /key/generate '{"key_alias":"autolearn-inference","user_id":"<autolearn-inference-user-id>","models":["go-jev-1.14"],"allowed_routes":["/v1/decisions"],"metadata":{"store_prompts_in_spend_logs":false}}' | jq -r '"AUTOLEARN_INFERENCE_KEY=" + .key'
+admin_post /key/generate '{"key_alias":"autolearn-inference","user_id":"<autolearn-inference-user-id>","models":["go-jev-1.14"],"allowed_routes":["/v1/decisions","/v1/models","/model/info"],"metadata":{"store_prompts_in_spend_logs":false}}' | jq -r '"AUTOLEARN_INFERENCE_KEY=" + .key'
 
 admin_post /key/generate '{"key_alias":"codesearch-rw","user_id":"<codesearch-rw-user-id>","models":["go-qwen3-embedding-8b"],"allowed_routes":["/v1/embeddings","/milvus"],"allowed_vector_store_indexes":[{"index_name":"codesearch_chunks","index_permissions":["read","write"]}],"metadata":{"store_prompts_in_spend_logs":false}}' | jq -r '"CODESEARCH_RW_KEY=" + .key'
 ```
 
 If the inference client needs System One, use
-`"allowed_routes":["/v1/decisions","/v1/systemone"]`.
+`"allowed_routes":["/v1/decisions","/v1/systemone","/v1/models","/model/info"]`.
 
 Only if a separate read-only consumer exists:
 
@@ -468,7 +536,7 @@ exist can only be checked in Infisical.
 |`/doco-cd`|controller stacks (both targets)|
 |`/searxng`|`searxng`|
 |`/crawl4ai`|`crawl4ai`, `morphic`|
-|`/litellm`|`litellm` (without `/litellm/agents`, section 2.3)|
+|`/litellm`|`litellm`. **Not `/litellm/agents`** (section 2.3)|
 |`/milvus`|`milvus`, `litellm` (RW/RO passwords) `[PR #1350]`|
 |`/morphic`|`morphic`|
 
@@ -492,6 +560,12 @@ exist can only be checked in Infisical.
    |`docker volume ls`|no `litellm-vector_qdrant-data`|
    |`docker images qdrant/qdrant`|no image|
 
+   Doco-CD only considers running containers. If the Qdrant container is already
+   stopped at the destroy run, it reports `nothing to destroy` and volume and
+   image remain. Then either start the container once and wait for the next poll,
+   or run `docker compose -p litellm-vector down -v --rmi all` manually (this
+   stack only), and repeat the checks. `[PR #1347]`
+
 3. **Only then merge #1352** (retarget it to `main` if that did not happen
    automatically). It removes the stack entry and `apps/litellm/memory/`.
 4. Only then clean up Infisical, coordinated with the owner of the Qdrant pull
@@ -506,6 +580,9 @@ The repository names **two** Qdrant paths; check both:
 
 If Doco-CD has a separate grant on `/litellm/qdrant`, revoke it as well.
 
+Note: #1347's description names #1348 as its follow-up pull request. That is
+wrong; the follow-up is **#1352**. The correction belongs to the Qdrant session.
+
 ## 5. Checks per step
 
 ### 5.1 Already verified (offline, not on a live system)
@@ -513,7 +590,7 @@ If Doco-CD has a separate grant on `/litellm/qdrant`, revoke it as well.
 |What|How|
 |---|---|
 |#1347: 11 tests pass|Reported in the PR; not re-run for this runbook|
-|#1348: 27 tests pass; guard behaviour against a local proxy and mock upstream|Reported in the PR; not re-run|
+|#1348: 28 tests pass; guard behaviour against a local proxy and mock upstream|Reported in the PR; not re-run|
 |#1350: 29 offline tests pass, including `docker compose config`|Reported in the PR; not re-run|
 |Merge conflicts in section 3|`git merge-tree`, run for this runbook|
 |Key fields, admin-only grants, `/milvus` read and write operations, `/v1/indexes` admin-only, route restriction applies to admins, submission revision handling, key-level `store_prompts_in_spend_logs`, spend-log columns|Read in the 1.111.0 package source|
@@ -646,7 +723,8 @@ Per identity (synthetic data only):
 |Autolearn storage|`POST /skill-hub/skills/upload` with a test ZIP|creates a pending submission, not published|
 |Autolearn storage|`PUT /skill-hub/submissions/{id}/approve`|rejected (403)|
 |Autolearn inference|`POST /v1/decisions` with `go-jev-1.14`; `/v1/systemone` only if listed|succeed|
-|Autolearn inference|`POST /v1/embeddings`; `POST /v1/chat/completions`; `GET /v1/memory`; `GET /v1/models` unless approved|rejected|
+|Autolearn inference|`GET /v1/models`; `GET /model/info`|succeed|
+|Autolearn inference|`POST /v1/embeddings`; `POST /v1/chat/completions`; `GET /v1/memory`|rejected|
 |Codesearch RW|`upsert`; `search` with `"annsField":"embedding"` on `codesearch_chunks`|succeed|
 |Codesearch RW|`POST /milvus/v2/vectordb/entities/delete`|rejected|
 |RO consumer, if any|search on `codesearch_chunks_ro`|succeeds|
@@ -702,9 +780,10 @@ SQL
 |`rows_with_canary`|`0` everywhere: no prompt or embedding text|
 |`messages_len`, `response_len`, `request_len`|empty object only (a few characters)|
 |`rows_with_email`|greater than `0` where the key owner has an e-mail (residual limit)|
-|`rows_with_ip`|greater than `0` unless IP logging was disabled (residual limit)|
+|`rows_with_ip`|greater than `0` (residual limit)|
 
-A canary hit blocks going live. The query and the expected values are
+Send the canary only after #1348 is deployed; older rows are not checked or
+changed here. A canary hit blocks going live. The query and the expected values are
 `[unverified]`. It prints counts only; do not copy e-mail or IP values into
 reports.
 
@@ -714,10 +793,7 @@ Finally remove all test memories, test skills, probe data and temporary keys.
 
 |ID|Question|Blocks|
 |---|---|---|
-|Q2a|The rule says each following branch is rebased by its own work session, but conflicts are resolved by the session owning the **just-merged** pull request. Conflicts appear while rebasing the following branch. Which session edits that branch?|step 3|
-|Q4a|Where does the allowlist of managed skills live and what is on it? Which hash is used and where are duplicate records kept? Who builds and runs the approver?|approver|
-|Q5a|Accept the paths in section 2.3? Does Infisical allow excluding subfolders from the Doco-CD grant on `/litellm`?|step 7|
-|Q6a|Who approves `GET /v1/models` or `/model/info` for the capability check?|only if needed|
-|Q7a|Remaining collection schema (is `chunk_uid` the primary key, `model_fp` type, namespace filter fields, `VARCHAR` lengths), index type and metric type?|step 6|
-|Q8|Which pull request sets the global `store_prompts_in_spend_logs: false`? None listed does. Are rows already stored with content to be purged? Are the e-mail and IP reductions wanted?|step 7|
-|Q11|"Unchanged since submission" and "`expected_revision` of the checked revision" differ for a submission edited before the check. Are edited submissions (`revision` > 0) eligible? Until answered: no.|approver|
+|Q7b|Types, lengths and nullability of `language`, `chunk_type`, `file_path`, `start_line`, `end_line`? Is the dynamic field disabled?|step 6|
+
+Pending user decision, not blocking: whether to clean up spend-log rows already
+stored with content (count them first, section 3).
