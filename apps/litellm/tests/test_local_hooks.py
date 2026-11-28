@@ -207,6 +207,34 @@ class GuardTests(unittest.TestCase):
                     self.assertEqual(data[field], value)
                     self.assertEqual(data["extra_headers"]["x-opencode-session"], "valid-session")
 
+    def test_tool_names_are_not_model_targets(self):
+        # A tool (or a property of its schema) may be named exactly like an
+        # auxiliary alias: only a tool entry's own "model" field is a target.
+        tools = [
+            {"type": "function", "function": {"name": "go-jev-1.14",
+                                              "parameters": {"type": "object", "properties": {
+                                                  "model": {"type": "string",
+                                                            "default": "go-jev-1.14"}}}}},
+            {"type": "mcp", "server": "go-text-embedding-3-small"},
+        ]
+        headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
+        data = self.request(headers, "go-glm-5.3", tools=tools,
+                            fallbacks=[{"model": "go-glm-5.3-flash", "tools": tools}])
+        self.assertEqual(data["tools"], tools)
+        self.assertEqual(data["fallbacks"][0]["tools"], tools)
+        # A tool name must not turn a non-Go request into Go traffic either.
+        data = self.request({}, "chat-gpt-6-luna",
+                            fallbacks=[{"model": "chat-glm-5.3-flash", "tools": tools}])
+        self.assertEqual(data["extra_headers"],
+                         {"Authorization": "client-secret", "Cookie": "secret"})
+        # A "model" field of a tool entry is still checked as a target.
+        with self.assertRaises(HTTPException) as error:
+            self.request(headers, "go-glm-5.3",
+                         fallbacks=[{"model": "go-glm-5.3-flash",
+                                     "tools": [{"type": "mcp", "model": "go-jev-1.14"}]}])
+        self.assertEqual(error.exception.status_code, 400)
+        self.assertEqual(error.exception.detail, "This model does not serve this endpoint")
+
     def test_chat_fallback_upstream_fields_rejected(self):
         headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
         chat = "go-glm-5.3-flash"

@@ -68,6 +68,19 @@ def _named_models(model):
     return [part.strip() for value in values for part in str(value).split(",")]
 
 
+def _tool_models(value):
+    """Yield only the "model" field of tool entries.
+
+    A tool name or a property of its parameter schema is request content and
+    can look exactly like a model alias, so nothing else inside tools is a
+    routing target.
+    """
+    entries = value if isinstance(value, (list, tuple)) else (value,)
+    for entry in entries:
+        if isinstance(entry, dict) and "model" in entry:
+            yield from _fallback_targets(entry["model"])
+
+
 def _fallback_targets(value):
     """Yield the model names a client fallback value can route to.
 
@@ -81,10 +94,13 @@ def _fallback_targets(value):
             yield from _fallback_targets(item)
     elif isinstance(value, dict):
         for key, item in value.items():
+            # Tools are request content: only their own "model" field counts.
+            if key == "tools":
+                yield from _tool_models(item)
             # Next to "model", only lists can still name targets; messages and
             # input are request content, as are plain override values.
-            if key == "model" or (key not in ("messages", "input")
-                                  and ("model" not in value or isinstance(item, list))):
+            elif key == "model" or (key not in ("messages", "input")
+                                    and ("model" not in value or isinstance(item, list))):
                 yield from _fallback_targets(item)
 
 
