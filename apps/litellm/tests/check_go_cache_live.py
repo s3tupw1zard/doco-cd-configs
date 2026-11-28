@@ -47,11 +47,50 @@ def read_json(url, key, payload=None, affinity=None):
             raw = response.read(8 * 1024 * 1024 + 1)
             if len(raw) > 8 * 1024 * 1024:
                 raise SystemExit("Response exceeded diagnostic size limit")
+            if payload is not None and payload.get("stream"):
+                return parse_stream(raw)
             return json.loads(raw)
     except HTTPError as exc:
         raise SystemExit(f"HTTP {exc.code}; stopped without retries or printing response body") from None
     except (URLError, TimeoutError):
         raise SystemExit("Connection failed; stopped without retries") from None
+
+
+def parse_stream(raw):
+    """Collect only the first choice and final usage; do not log content."""
+    content, reasoning = [], []
+    usage = None
+    go = None
+    finished = False
+    for line in raw.decode("utf-8").splitlines():
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        event = json.loads(data)
+        if event.get("error"):
+            raise SystemExit("Streaming error; stopped without printing provider body")
+        if event.get("usage") is not None:
+            usage = event["usage"]
+        if event.get("opencode") is not None:
+            go = event["opencode"]
+        for choice in event.get("choices", []):
+            if choice.get("index", 0) != 0:
+                continue
+            delta = choice.get("delta") or {}
+            if isinstance(delta.get("content"), str):
+                content.append(delta["content"])
+            if isinstance(delta.get("reasoning_content"), str):
+                reasoning.append(delta["reasoning_content"])
+            if choice.get("finish_reason") is not None:
+                finished = True
+    if not finished or usage is None:
+        raise SystemExit("Stream did not provide a finish reason and usage; investigate stream transport")
+    message = {"role": "assistant", "content": "".join(content)}
+    if reasoning:
+        message["reasoning_content"] = "".join(reasoning)
+    return {"choices": [{"message": message}], "usage": usage, "opencode": go}
 
 
 def metadata_check(base, key):
@@ -90,7 +129,7 @@ def metric(response):
             "allowance": go.get("allowance") if isinstance(go.get("allowance"), (int, float)) else None}
 
 
-def compare(base, proxy_key, direct_key):
+def compare(base, proxy_key, direct_key, stream=False, long_prefix=False):
     # Distinct lanes avoid a shared warm prefix across routes. Keep each
     # lane's messages append-only and use equivalent synthetic workloads.
     seed = secrets.token_hex(8)
@@ -98,10 +137,11 @@ def compare(base, proxy_key, direct_key):
              ("proxy", base + "/v1/chat/completions", ALIAS, proxy_key)]
     history = {}
     affinity = {}
+    warm = {"direct": [], "proxy": []}
     for label, _, _, _ in lanes:
         affinity[label] = "cache-diagnostic-" + seed + "-" + label
         prefix = "Synthetic repository " + affinity[label] + "\n" + "\n".join(
-            f"def example_{i}(value): return value + {i}  # synthetic code" for i in range(200))
+            f"def example_{i}(value): return value + {i}  # synthetic code" for i in range(2000 if long_prefix else 200))
         history[label] = [{"role": "system", "content":
                            "You are reviewing synthetic Python. Respond with OK only."},
                           {"role": "user", "content": prefix}]
@@ -109,10 +149,14 @@ def compare(base, proxy_key, direct_key):
         for label, endpoint, model, key in lanes:
             messages = history[label]
             messages.append({"role": "user", "content": f"Review step {step + 1}. Reply OK."})
-            response = read_json(endpoint, key,
-                {"model": model, "messages": messages, "stream": False,
-                 "max_tokens": 64, "reasoning_effort": "low"}, affinity[label])
+            payload = {"model": model, "messages": messages, "stream": stream,
+                       "max_tokens": 64, "reasoning_effort": "low"}
+            if stream:
+                payload["stream_options"] = {"include_usage": True}
+            response = read_json(endpoint, key, payload, affinity[label])
             values = metric(response)
+            if step:
+                warm[label].append(values)
             print(json.dumps({"lane": label, "round": step + 1, **values}), flush=True)
             message = response["choices"][0]["message"]
             # Preserve returned reasoning if present; do not print it.
@@ -120,6 +164,13 @@ def compare(base, proxy_key, direct_key):
             if message.get("reasoning_content") is not None:
                 prior["reasoning_content"] = message["reasoning_content"]
             messages.append(prior)
+    for label, rows in warm.items():
+        valid = all(r["input_tokens"] is not None and r["cached_tokens"] is not None for r in rows)
+        total = sum(r["input_tokens"] for r in rows) if valid else None
+        cached = sum(r["cached_tokens"] for r in rows) if valid else None
+        print(json.dumps({"lane": label, "warm_input_tokens": total,
+                          "warm_cached_tokens": cached,
+                          "warm_cache_hit_pct": round(100 * cached / total, 3) if total else None}))
     print("Round 1 is cold. Compare rounds 2-3; null means unavailable, not zero.")
     print("This is a small synthetic sample, not proof of real OpenChamber request parity.")
 
@@ -130,8 +181,12 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--metadata-only", action="store_true", help="No inference")
     mode.add_argument("--compare", action="store_true", help="Six billable calls maximum")
+    parser.add_argument("--stream", action="store_true", help="Use SSE and request usage")
+    parser.add_argument("--long-prefix", action="store_true", help="Tenfold synthetic input; more allowance")
     args = parser.parse_args()
-    if args.compare and input("Six real Go calls may consume allowance. Type YES: ") != "YES":
+    if not args.compare and (args.stream or args.long_prefix):
+        parser.error("--stream and --long-prefix require --compare")
+    if args.compare and input("Six real Go calls may consume allowance. Type YES: ").strip().upper() != "YES":
         raise SystemExit("Cancelled")
     proxy_key = getpass.getpass("LiteLLM key (hidden): ").strip()
     if not proxy_key:
@@ -142,7 +197,7 @@ def main():
     direct_key = getpass.getpass("OpenCode Go key (hidden): ").strip()
     if not direct_key:
         raise SystemExit("Key required")
-    compare(args.proxy_origin, proxy_key, direct_key)
+    compare(args.proxy_origin, proxy_key, direct_key, args.stream, args.long_prefix)
 
 
 if __name__ == "__main__":
