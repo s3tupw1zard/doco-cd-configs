@@ -153,13 +153,7 @@ memories automatically. Use a dedicated user/team identity and
 project-prefixed keys; test isolation. Never persist secrets or raw
 session/tool transcripts by default. Retrieved text is untrusted data.
 
-The Qdrant-backed `litellm-vector` stack has been removed (see the root
-README); only the Infisical cleanup remains: delete
-`/litellm/qdrant/QDRANT_API_KEY` in Infisical prod, delete
-`/qdrant/QDRANT_API_KEY` if present, and revoke Doco-CD read access to
-`/qdrant`. No vector-store backend is
-configured. A vector-store backend for private semantic storage is currently
-being evaluated; none has been decided on yet.
+No vector-store backend is configured.
 LiteLLM's native PostgreSQL-backed /v1/memory CRUD remains available without
 any additional stack. No automatic RAG, semantic response caching or prompt
 injection is enabled. This preserves Go prompt caching and prevents

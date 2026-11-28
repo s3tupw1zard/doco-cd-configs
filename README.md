@@ -57,10 +57,5 @@ As of 2026-11-28 PostgreSQL 16 and 17 are supported until 2028-11-09 and 2029-11
 ### Service connectivity
 Docker service DNS names are fixed inside each Compose project (postgres, valkey, socket-proxy); do not store them as secrets. LiteLLM and Morphic use the existing HTTPS SearXNG subdomain; Morphic uses the HTTPS LiteLLM subdomain. Ensure DNS and TLS from containers work. Existing /litellm/SEARXNG_API_BASE must be updated manually to https://search.s3tupw1zard.dev, because provisioning never overwrites values. Crawl4AI retains host loopback and is reachable from Morphic on the dedicated morphic-crawler network. Create that network before merging. Morphic uses its own PostgreSQL/Valkey. See each app README for activation prerequisites.
 
-The Qdrant-backed `litellm-vector` stack has been removed from the Doco-CD
-configuration; Doco-CD destroyed the stack's containers, volume and image when
-the arming change was deployed on devnode. Remaining cleanup in Infisical prod:
-delete `/litellm/qdrant/QDRANT_API_KEY`, delete `/qdrant/QDRANT_API_KEY` if
-present, and revoke Doco-CD read access to `/qdrant`. No vector-store backend
-is configured for LiteLLM; one is currently being evaluated. LiteLLM's native
+No vector-store backend is configured for LiteLLM. LiteLLM's native
 PostgreSQL-backed memory API remains available without any additional stack.
