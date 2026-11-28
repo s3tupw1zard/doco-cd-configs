@@ -134,6 +134,36 @@ class GuardTests(unittest.TestCase):
                     self.assertEqual(data["extra_headers"], {"User-Agent": "litellm-auxiliary/1.0"})
                     self.assertEqual(data["input"], ["kept"])
 
+    def test_auxiliary_in_model_list_rejected(self):
+        headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
+        for model in (
+            "go-glm-5.3,go-jev-1.14",
+            "go-jev-1.14,go-glm-5.3",
+            "chat-gpt-6-luna, go-text-embedding-3-small ",
+            "go-jev-1.14,",
+            " go-jev-1.14",
+            "go-qwen3-embedding-8b,go-text-embedding-3-small",
+            ["go-glm-5.3", "go-jev-1.14"],
+            ["go-jev-1.14"],
+            ["chat-gpt-6-luna", "go-glm-5.3,go-qwen3-embedding-8b"],
+        ):
+            for call_type in ("acompletion", "aembedding", "adecisions"):
+                with self.subTest(model=model, call_type=call_type):
+                    self.assert_rejected(model, call_type, headers)
+
+    def test_typesafe_header_prefix_not_forwarded(self):
+        # LiteLLM 1.111.0 copies client headers starting with
+        # "typesafe-danger-zone-" into provider_specific_header before the hook.
+        name = "typesafe-danger-zone-long-context"
+        for call_type in AUXILIARY_CALLS["go-jev-1.14"]:
+            with self.subTest(call_type=call_type):
+                data = self.request(
+                    {name: "true"}, "go-jev-1.14", call_type,
+                    provider_specific_header={"custom_llm_provider": "typesafe",
+                                              "extra_headers": {name: "true"}})
+                self.assertNotIn("provider_specific_header", data)
+                self.assertEqual(data["extra_headers"], {"User-Agent": "litellm-auxiliary/1.0"})
+
     def test_native_prefix(self):
         with self.assertRaises(HTTPException):
             self.request({"user-agent": "opencode/2.3.2"}, "opencode_go/glm-5.3")

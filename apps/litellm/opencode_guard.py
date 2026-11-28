@@ -22,6 +22,16 @@ _CALLER_UPSTREAM_FIELDS = ("api_key", "headers", "extra_body", "provider_specifi
 _AUXILIARY_USER_AGENT = "litellm-auxiliary/1.0"
 
 
+_WRONG_ENDPOINT = "This model does not serve this endpoint"
+
+
+def _named_models(model):
+    # The proxy accepts "a,b" (and authorises each list entry) and fans a chat
+    # request out to every name, so each part has to be checked on its own.
+    values = model if isinstance(model, (list, tuple)) else (model,)
+    return [part.strip() for value in values for part in str(value).split(",")]
+
+
 def _session_header(headers):
     # OpenCode's affinity can intentionally be shared by related sessions.
     # An explicitly supplied LiteLLM conversation header is a fallback,
@@ -34,12 +44,18 @@ def _session_header(headers):
 
 class OpenCodeGuard(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
-        model = str(data.get("model", ""))
+        requested = data.get("model", "")
+        # An auxiliary alias is only valid as the single, exact model name.
+        if not (isinstance(requested, str) and requested in _AUXILIARY_MODELS) and any(
+            name in _AUXILIARY_MODELS for name in _named_models(requested)
+        ):
+            raise HTTPException(400, _WRONG_ENDPOINT)
+        model = str(requested)
         if not model.startswith(("go-", "opencode_go/")):
             return data
         if model in _AUXILIARY_MODELS:
             if call_type not in _AUXILIARY_MODELS[model]:
-                raise HTTPException(400, "This model does not serve this endpoint")
+                raise HTTPException(400, _WRONG_ENDPOINT)
             # Do not forward arbitrary caller-supplied upstream headers or
             # credentials, even for calls without a session.
             for field in _CALLER_UPSTREAM_FIELDS:
