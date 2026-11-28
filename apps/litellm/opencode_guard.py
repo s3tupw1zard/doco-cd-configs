@@ -28,6 +28,13 @@ _WRONG_ENDPOINT = "This model does not serve this endpoint"
 _FALLBACK_FIELDS = ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks")
 
 
+# A fallback entry is merged over the request on the retry, so these would
+# replace the upstream credentials, endpoint or chat guard headers.
+_FALLBACK_UPSTREAM_FIELDS = (
+    "api_key", "api_base", "base_url", "extra_headers", "headers", "provider_specific_header",
+)
+
+
 def _named_models(model):
     # The proxy accepts "a,b" (and authorises each list entry) and fans a chat
     # request out to every name, so each part has to be checked on its own.
@@ -62,6 +69,41 @@ def _client_fallback_targets(data):
                 yield from _fallback_targets(source.get(field))
 
 
+def _fallback_upstream_field(value):
+    """Return the first upstream field set by an entry of a fallback value."""
+    if isinstance(value, dict):
+        for field in _FALLBACK_UPSTREAM_FIELDS:
+            if field in value:
+                return field
+        # An entry with "model" nests only through further fallback settings.
+        # Otherwise it can be {source: [targets]}. Messages, input and tools are
+        # request content with keys of their own.
+        nested = (*_FALLBACK_FIELDS, "router_settings_override")
+        value = [item for key, item in value.items()
+                 if key in nested
+                 or ("model" not in value and key not in ("messages", "input", "tools"))]
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            field = _fallback_upstream_field(item)
+            if field:
+                return field
+    return None
+
+
+def _client_fallback_upstream_field(data):
+    for source in (data, data.get("router_settings_override")):
+        if isinstance(source, dict):
+            for name in _FALLBACK_FIELDS:
+                field = _fallback_upstream_field(source.get(name))
+                if field:
+                    return field
+    return None
+
+
+def _is_go(names):
+    return any(name.startswith(("go-", "opencode_go/")) for name in names)
+
+
 def _drop_client_fallbacks(data):
     for field in _FALLBACK_FIELDS:
         data.pop(field, None)
@@ -92,12 +134,19 @@ class OpenCodeGuard(CustomLogger):
             raise HTTPException(400, _WRONG_ENDPOINT)
         # A retry would send this request's traffic to the target without
         # running this hook again, whatever the primary model is.
-        if any(name in _AUXILIARY_MODELS for name in _client_fallback_targets(data)):
+        targets = list(_client_fallback_targets(data))
+        if any(name in _AUXILIARY_MODELS for name in targets):
             raise HTTPException(400, _WRONG_ENDPOINT)
         model = str(requested)
         # A comma list fans out to every name: one Go name makes it Go traffic.
         names = _named_models(model) if "," in model else [model]
-        if not any(name.startswith(("go-", "opencode_go/")) for name in names):
+        # Go chat traffic, as primary or as retry target. Auxiliary requests
+        # lose all client fallbacks below instead.
+        if model not in _AUXILIARY_MODELS and (_is_go(names) or _is_go(targets)):
+            field = _client_fallback_upstream_field(data)
+            if field:
+                raise HTTPException(400, "Client fallbacks must not set " + field)
+        if not _is_go(names):
             return data
         if model in _AUXILIARY_MODELS:
             if call_type not in _AUXILIARY_MODELS[model]:

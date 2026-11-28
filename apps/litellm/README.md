@@ -143,7 +143,11 @@ are rejected with 400, as is any comma-separated or list model value which
 contains an auxiliary alias. A client fallback target naming an auxiliary
 alias (fallbacks, context_window_fallbacks, content_policy_fallbacks, also
 inside router_settings_override) is rejected with 400 on every request, and
-auxiliary requests lose all client fallbacks. The guard removes caller-supplied api_key, headers,
+auxiliary requests lose all client fallbacks. If the model or a fallback
+target is a go-* name, a fallback entry setting api_key, api_base, base_url,
+extra_headers, headers or provider_specific_header is rejected with 400.
+Client api_key on the normal chat path and extra_body are deliberately not
+touched. The guard removes caller-supplied api_key, headers,
 extra_body and provider_specific_header and sends the fixed User-Agent
 litellm-auxiliary/1.0. The Qwen alias additionally accepts the dimensions
 parameter. Existing

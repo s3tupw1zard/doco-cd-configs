@@ -207,6 +207,61 @@ class GuardTests(unittest.TestCase):
                     self.assertEqual(data[field], value)
                     self.assertEqual(data["extra_headers"]["x-opencode-session"], "valid-session")
 
+    def test_chat_fallback_upstream_fields_rejected(self):
+        headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
+        chat = "go-glm-5.3-flash"
+        for upstream in ("api_key", "api_base", "base_url", "extra_headers", "headers",
+                         "provider_specific_header"):
+            entry = {"model": chat, upstream: "caller-value"}
+            for field in ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks"):
+                for value in (
+                    [entry],
+                    entry,
+                    [{upstream: None}],
+                    [chat, entry],
+                    [{"model": "go-glm-5.3," + chat, upstream: "caller-value"}],
+                    [{"go-glm-5.3": [entry]}],
+                    [{"*": [{upstream: "caller-value"}]}],
+                    [{"model": chat, field: [{"model": chat, upstream: "caller-value"}]}],
+                    [{"model": chat, "router_settings_override": {field: [entry]}}],
+                ):
+                    for fields in ({field: value}, {"router_settings_override": {field: value}}):
+                        with self.subTest(upstream=upstream, fields=fields), \
+                                self.assertRaises(HTTPException) as error:
+                            self.request(headers, "go-glm-5.3", **fields)
+                        self.assertEqual(error.exception.status_code, 400)
+                        self.assertEqual(error.exception.detail,
+                                         "Client fallbacks must not set " + upstream)
+
+    def test_fallback_upstream_fields_scope(self):
+        headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
+        # A retry into Go is refused even when the primary model is not Go.
+        with self.assertRaises(HTTPException):
+            self.request(headers, "chat-gpt-6-luna",
+                         fallbacks=[{"model": "go-glm-5.3", "api_key": "caller-key"}])
+        other = [{"model": "chat-gpt-6-luna", "api_key": "caller-key"}]
+        data = self.request({}, "chat-gpt-6-luna", fallbacks=other)
+        self.assertEqual(data["fallbacks"], other)
+        # Deliberately unchanged: top-level api_key, extra_body, and request
+        # content of an entry which merely uses these key names.
+        content = [{"model": "go-glm-5.3-flash", "extra_body": {"a": 1},
+                    "messages": [{"role": "user", "content": "x", "headers": "x"}],
+                    "tools": [{"type": "mcp", "headers": {"a": "b"}}]}]
+        data = self.request(headers, "go-glm-5.3", api_key="caller-key",
+                            extra_body={"a": 1}, fallbacks=content)
+        self.assertEqual(data["api_key"], "caller-key")
+        self.assertEqual(data["extra_body"], {"a": 1})
+        self.assertEqual(data["fallbacks"], content)
+
+    def test_chat_fallback_keeps_guard_headers(self):
+        headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
+        data = self.request(headers, "go-glm-5.3", messages=[],
+                            fallbacks=[{"model": "go-glm-5.3-flash"}])
+        # LiteLLM merges a dict target over the request and does not rerun the hook.
+        retry = {**data, **data["fallbacks"][0]}
+        self.assertEqual(retry["extra_headers"], {
+            "User-Agent": "opencode/2.3.2", "x-opencode-session": "valid-session"})
+
     def test_comma_list_with_go_name_needs_session(self):
         for model in ("x,go-glm-5.3", "chat-gpt-6-luna, opencode_go/glm-5.3"):
             with self.subTest(model=model):
