@@ -17,7 +17,9 @@ _AUXILIARY_MODELS = {
 }
 # Request fields which would let a caller choose upstream credentials, headers
 # or body content.
-_CALLER_UPSTREAM_FIELDS = ("api_key", "headers", "extra_body", "provider_specific_header")
+_CALLER_UPSTREAM_FIELDS = (
+    "api_key", "headers", "extra_body", "provider_specific_header", "custom_llm_provider",
+)
 # Go requires an own User-Agent instead of a generic SDK name.
 _AUXILIARY_USER_AGENT = "litellm-auxiliary/1.0"
 
@@ -30,8 +32,11 @@ _FALLBACK_FIELDS = ("fallbacks", "context_window_fallbacks", "content_policy_fal
 
 # A fallback entry is merged over the request on the retry, so these would
 # replace the upstream credentials, endpoint or chat guard headers.
+# custom_llm_provider keeps the deployment's key but sends it to that provider's
+# default endpoint, so it is refused at top level too.
 _FALLBACK_UPSTREAM_FIELDS = (
     "api_key", "api_base", "base_url", "extra_headers", "headers", "provider_specific_header",
+    "custom_llm_provider",
 )
 
 
@@ -144,6 +149,8 @@ class OpenCodeGuard(CustomLogger):
         # Go chat traffic, as primary or as retry target. Auxiliary requests
         # lose all client fallbacks below instead.
         if model not in _AUXILIARY_MODELS and (_is_go(names) or _is_go(targets)):
+            if data.get("custom_llm_provider") is not None:
+                raise HTTPException(400, "Client requests must not set custom_llm_provider")
             field = _client_fallback_upstream_field(data)
             if field:
                 raise HTTPException(400, "Client fallbacks must not set " + field)

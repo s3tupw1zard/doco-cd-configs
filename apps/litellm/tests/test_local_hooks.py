@@ -211,7 +211,7 @@ class GuardTests(unittest.TestCase):
         headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
         chat = "go-glm-5.3-flash"
         for upstream in ("api_key", "api_base", "base_url", "extra_headers", "headers",
-                         "provider_specific_header"):
+                         "provider_specific_header", "custom_llm_provider"):
             entry = {"model": chat, upstream: "caller-value"}
             for field in ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks"):
                 for value in (
@@ -252,6 +252,25 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(data["api_key"], "caller-key")
         self.assertEqual(data["extra_body"], {"a": 1})
         self.assertEqual(data["fallbacks"], content)
+
+    def test_custom_llm_provider_rejected_for_go_chat(self):
+        headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
+        for model, fields in (
+            ("go-glm-5.3", {}),
+            ("opencode_go/glm-5.3", {}),
+            (["chat-x", "go-glm-5.3"], {}),
+            ("chat-gpt-6-luna", {"fallbacks": ["go-glm-5.3"]}),
+        ):
+            with self.subTest(model=model), self.assertRaises(HTTPException) as error:
+                self.request(headers, model, custom_llm_provider="openrouter", **fields)
+            self.assertEqual(error.exception.status_code, 400)
+            self.assertEqual(error.exception.detail,
+                             "Client requests must not set custom_llm_provider")
+        data = self.request({}, "chat-gpt-6-luna", custom_llm_provider="openrouter")
+        self.assertEqual(data["custom_llm_provider"], "openrouter")
+        for model, call_types in AUXILIARY_CALLS.items():
+            data = self.request({}, model, call_types[0], custom_llm_provider="openrouter")
+            self.assertNotIn("custom_llm_provider", data)
 
     def test_chat_fallback_keeps_guard_headers(self):
         headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}

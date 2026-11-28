@@ -145,7 +145,9 @@ alias (fallbacks, context_window_fallbacks, content_policy_fallbacks, also
 inside router_settings_override) is rejected with 400 on every request, and
 auxiliary requests lose all client fallbacks. If the model or a fallback
 target is a go-* name, a fallback entry setting api_key, api_base, base_url,
-extra_headers, headers or provider_specific_header is rejected with 400.
+extra_headers, headers, provider_specific_header or custom_llm_provider is
+rejected with 400. A top-level custom_llm_provider is rejected for the same
+requests, because it sends the server's Go key to another provider's endpoint.
 Client api_key on the normal chat path and extra_body are deliberately not
 touched. The guard removes caller-supplied api_key, headers,
 extra_body and provider_specific_header and sends the fixed User-Agent
