@@ -14,7 +14,7 @@ Written against `main` @ `9159601` and these unmerged pull requests:
 |Source|State when written|Provides|
 |---|---|---|
 |#1347 @ `c59b523`|open|Qdrant teardown, stage 1 (arms Doco-CD destruction)|
-|#1352 @ `99f1385`|draft, based on #1347's branch|Qdrant teardown, stage 2 (removes the stack entry)|
+|#1352 @ `eb03d27`|draft, based on #1347's branch|Qdrant teardown, stage 2 (removes the stack entry)|
 |#1348 @ `e78c3db`|draft|Auxiliary alias guard, restricted-key recipe, marketplace auth, prompt storage off|
 |#1349 @ `df02007`|draft|`docs/litellm/agent-api-contracts.md`|
 |#1350 @ `b0a0ad8`|draft|Milvus stack, `apps/litellm/vector/` (guide, `admin.sh`), `/milvus` secrets|
@@ -284,7 +284,6 @@ The branch with the conflicts is always edited by the work session that owns the
     `scripts/bootstrap-infisical.py`, `scripts/generate-secrets.sh`. Keep
     `milvus`, drop `qdrant`.
   - #1348 with #1347 and #1352: none.
-- #1352 does not yet contain #1347's latest commit and needs that rebase anyway.
 - `config-revision` after #1348 and #1350 is **one combined value**, for example
   `go-auxiliary-v2-milvus-vector-v1` `[proposed]`. Keeping either side's value
   alone can leave the LiteLLM container with stale configuration.
