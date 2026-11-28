@@ -118,31 +118,76 @@ Auxiliary models use list prices, without a Go discount; Go Plus has a
 $40 monthly equivalent limit for these models, shared with other Go
 usage. The provider's usage endpoint is authoritative; proxy spend
 estimates are not subscription allowance or actual balance charges.
-Disable Extra Usage if a hard subscription-only limit is desired.
+Besides the monthly limit, a 5-hour limit (20 % of it) and a weekly limit
+(50 % of it) apply. Disable Extra Usage if a hard subscription-only limit
+is desired.
+
+LiteLLM removes usage.cost and billing_source from /v1/embeddings and
+/v1/decisions responses. The billing source of these requests is visible
+only in the OpenCode Console.
+
+Zero data retention (ZDR): both embedding models, Qwen3 Embedding 8B and
+text-embedding-3-small, are listed with zdr:false. Jev 1.14 is listed with
+zdr:true and limited_regions.
 
 LiteLLM 1.111.0 does not have native Go embedding or Decisions adapters.
 Use explicit OpenAI-compatible embedding transport at
 https://opencode.ai/inference/go/openai/v1 and the TypeSafe adapter at
 https://opencode.ai/inference/go/systemone (appends /v1/systemone).
 The exact auxiliary aliases are exempt from the session requirement;
-chat guard and upstream chat routing are unchanged. Existing
+chat guard and upstream chat routing are unchanged. Each auxiliary alias
+serves only its own API: embeddings for the two embedding aliases,
+/v1/decisions or /v1/systemone for Jev. Other endpoints, including chat,
+are rejected with 400. The guard removes caller-supplied api_key, headers,
+extra_body and provider_specific_header and sends the fixed User-Agent
+litellm-auxiliary/1.0. The Qwen alias additionally accepts the dimensions
+parameter. Existing
 OPENCODE_API_KEY is reused. No additional upstream credentials.
 No automatic Jev routing is enabled: it is not a chat model, and
 the client must support a Decisions or System One endpoint.
 
 Create a restricted virtual key with the three explicit auxiliary
 aliases; never give a client the proxy master key. Add individual aliases
-to existing restricted client keys only if required. Verify the live
+to existing restricted client keys only if required.
+
+Setting allowed_routes requires proxy admin permission, so run this once
+from a secure terminal. Replace the placeholder; do not store real keys in
+files or shell history:
+
+```sh
+read -rsp "LiteLLM admin key: " ADMIN_KEY; echo
+curl -sS https://<proxy-host>/key/generate \
+  -H @<(printf 'Authorization: Bearer %s\n' "$ADMIN_KEY") \
+  -H "Content-Type: application/json" \
+  -d '{
+    "key_alias": "<client-name>-auxiliary",
+    "models": ["go-qwen3-embedding-8b", "go-text-embedding-3-small", "go-jev-1.14"],
+    "allowed_routes": ["/v1/embeddings", "/v1/decisions"]
+  }'
+unset ADMIN_KEY
+```
+
+The response contains the new key; handle it as a secret. List only the
+aliases the client needs, but never send an empty models list: empty means
+all models. Do not set key_type llm_api, which grants all LLM API routes,
+including chat. With these routes the key cannot call /v1/systemone, the
+unprefixed /embeddings and /decisions paths or /model/info.
+
+Verify the live
 Go catalog at https://opencode.ai/inference/go/v1/models and run the smoke
 test on a staged proxy before merging (main auto-deploys):
 ```sh
 python3 apps/litellm/tests/smoke_go_auxiliary.py https://api.s3tupw1zard.dev
 ```
 The smoke test performs two small embeddings and one decision request.
-Confirm real response usage and Go Plus billing source against the
-Console. Check /model/info for model modes and rates. Test with restricted
+It prints the vector dimensions; --dimensions MODEL=N (or SMOKE_DIMENSIONS)
+checks them, and --negative additionally expects chat requests on the
+auxiliary aliases and a foreign model to be rejected.
+Confirm real token usage in the responses and the Go Plus billing source in
+the Console. Check /model/info for model modes and rates. Test with restricted
 keys and ensure auxiliary aliases are not usable for chat completions.
-The actual pinned runtime and account have not been tested in this PR.
+The guard was checked with a local LiteLLM 1.111.0 and a loopback mock
+upstream; the deployed image and the Go account have not been tested.
 
 ### Persistent memory and vectors
 
