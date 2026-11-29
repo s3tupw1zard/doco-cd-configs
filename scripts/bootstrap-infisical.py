@@ -15,7 +15,8 @@ SCOPE = {"projectId": PROJECT, "environment": "prod"}
 GENERATED = {
     "searxng": {"SEARXNG_SECRET": ""},
     "crawl4ai": {"CRAWL4AI_API_TOKEN": ""},
-    "litellm": {"LITELLM_MASTER_KEY": "sk-", "LITELLM_SALT_KEY": "sk-", "POSTGRES_PASSWORD": "", "UI_PASSWORD": ""},
+    "litellm": {"LITELLM_MASTER_KEY": "sk-", "LITELLM_SALT_KEY": "sk-", "POSTGRES_PASSWORD": "", "UI_PASSWORD": "",
+                "PGVECTOR_ADMIN_PASSWORD": "", "PGVECTOR_DB_PASSWORD": "", "PGVECTOR_SERVER_API_KEY": "sk-"},
     "morphic": {"BETTER_AUTH_SECRET": "", "POSTGRES_PASSWORD": "", "REDIS_PASSWORD": ""},
     "doco-cd": {},
     "traefik": {},
@@ -24,7 +25,7 @@ MANUAL = {
     "morphic": ["OPENAI_COMPATIBLE_API_KEY", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "BOOTSTRAP_ADMIN_EMAIL"],
     "traefik": ["TRAEFIK_TRUSTED_PROXY_IP"],
     "doco-cd": ["SECRET_PROVIDER_SITE_URL", "SECRET_PROVIDER_CLIENT_ID", "SECRET_PROVIDER_CLIENT_SECRET"],
-    "litellm": ["OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GENERIC_CLIENT_ID", "GENERIC_CLIENT_SECRET"],
+    "litellm": ["OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GENERIC_CLIENT_ID", "GENERIC_CLIENT_SECRET", "PGVECTOR_EMBEDDING_API_KEY"],
 }
 
 
@@ -94,7 +95,9 @@ def main():
             if key in existing:
                 print(f"Keep {path}/{key}")
                 continue
-            generate = key in GENERATED[app] and (app not in ("litellm", "morphic") or args.fresh)
+            # New vector-only credentials have no legacy values to migrate.
+            new_vector_key = app == "litellm" and key.startswith("PGVECTOR_")
+            generate = key in GENERATED[app] and (app not in ("litellm", "morphic") or args.fresh or new_vector_key)
             default = DEFAULTS.get(app, {}).get(key)
             if not args.apply:
                 print(f"Would {'set configured default for' if default is not None else 'generate' if generate else 'require input for'} {path}/{key}")
