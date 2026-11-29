@@ -118,31 +118,100 @@ Auxiliary models use list prices, without a Go discount; Go Plus has a
 $40 monthly equivalent limit for these models, shared with other Go
 usage. The provider's usage endpoint is authoritative; proxy spend
 estimates are not subscription allowance or actual balance charges.
-Disable Extra Usage if a hard subscription-only limit is desired.
+Besides the monthly limit, a 5-hour limit (20 % of it) and a weekly limit
+(50 % of it) apply. Disable Extra Usage if a hard subscription-only limit
+is desired.
+
+LiteLLM removes usage.cost and billing_source from /v1/embeddings and
+/v1/decisions responses. The billing source of these requests is visible
+only in the OpenCode Console.
+
+Zero data retention (ZDR): both embedding models, Qwen3 Embedding 8B and
+text-embedding-3-small, are listed with zdr:false. Jev 1.14 is listed with
+zdr:true and limited_regions.
 
 LiteLLM 1.111.0 does not have native Go embedding or Decisions adapters.
 Use explicit OpenAI-compatible embedding transport at
 https://opencode.ai/inference/go/openai/v1 and the TypeSafe adapter at
 https://opencode.ai/inference/go/systemone (appends /v1/systemone).
 The exact auxiliary aliases are exempt from the session requirement;
-chat guard and upstream chat routing are unchanged. Existing
+upstream chat routing is unchanged. The chat guard now also applies to a
+comma-separated model list with any go-* name. Each auxiliary alias
+serves only its own API: embeddings for the two embedding aliases,
+/v1/decisions or /v1/systemone for Jev. Other endpoints, including chat,
+are rejected with 400, as is any comma-separated or list model value which
+contains an auxiliary alias. A client fallback target naming an auxiliary
+alias (fallbacks, context_window_fallbacks, content_policy_fallbacks, also
+inside router_settings_override) is rejected with 400 on every request, and
+auxiliary requests lose all client fallbacks. If the model or a fallback
+target is a go-* name, a fallback entry setting api_key, api_base, base_url,
+extra_headers, headers or provider_specific_header is rejected with 400.
+
+Prompt and embedding input text is not stored in the spend database
+(store_prompts_in_spend_logs: false), and the guard removes the client header
+litellm-disable-message-redaction. Request metadata such as IP address or user
+email is still logged.
+
+For every model, custom_llm_provider is rejected with 400, at top level and in
+fallback entries, because it sends a server-side key to another provider's
+endpoint. Only skills, containers and video routes without a model keep it,
+since LiteLLM sets it there itself.
+Client api_key on the normal chat path and extra_body are deliberately not
+touched. The guard removes caller-supplied api_key, headers,
+extra_body and provider_specific_header and sends the fixed User-Agent
+litellm-auxiliary/1.0. The Qwen alias additionally accepts the dimensions
+parameter. Existing
 OPENCODE_API_KEY is reused. No additional upstream credentials.
 No automatic Jev routing is enabled: it is not a chat model, and
 the client must support a Decisions or System One endpoint.
 
 Create a restricted virtual key with the three explicit auxiliary
 aliases; never give a client the proxy master key. Add individual aliases
-to existing restricted client keys only if required. Verify the live
+to existing restricted client keys only if required.
+
+Setting allowed_routes requires proxy admin permission, so run this once
+from a secure terminal. Replace the placeholder; do not store real keys in
+files or shell history:
+
+```sh
+read -rsp "LiteLLM admin key: " ADMIN_KEY; echo
+curl -sS https://<proxy-host>/key/generate \
+  -H @<(printf 'Authorization: Bearer %s\n' "$ADMIN_KEY") \
+  -H "Content-Type: application/json" \
+  -d '{
+    "key_alias": "<client-name>-auxiliary",
+    "models": ["go-qwen3-embedding-8b", "go-text-embedding-3-small", "go-jev-1.14"],
+    "allowed_routes": ["/v1/embeddings", "/v1/decisions"]
+  }'
+unset ADMIN_KEY
+```
+
+The response contains the new key; handle it as a secret. List only the
+aliases the client needs, but never send an empty models list: empty means
+all models. Do not set key_type llm_api, which grants all LLM API routes,
+including chat. With these routes the key cannot call /v1/systemone, the
+unprefixed /embeddings and /decisions paths or /model/info.
+
+Verify the live
 Go catalog at https://opencode.ai/inference/go/v1/models and run the smoke
 test on a staged proxy before merging (main auto-deploys):
 ```sh
 python3 apps/litellm/tests/smoke_go_auxiliary.py https://api.s3tupw1zard.dev
 ```
 The smoke test performs two small embeddings and one decision request.
-Confirm real response usage and Go Plus billing source against the
-Console. Check /model/info for model modes and rates. Test with restricted
+It prints the vector dimensions; --dimensions MODEL=N (or SMOKE_DIMENSIONS)
+checks them. --negative expects the guard's own 400 for an auxiliary alias
+on the wrong allowed route, and a 401/403 key-scope rejection for a foreign
+model. The restricted key above is stopped by auth on chat, which proves
+nothing about the guard; chat and comma-list cases therefore need --guard-key,
+a temporary second key without allowed_routes whose models are the three
+auxiliary aliases and go-glm-5.3-flash. Delete it after the test. Without
+--guard-key those cases are printed as NOT TESTED.
+Confirm real token usage in the responses and the Go Plus billing source in
+the Console. Check /model/info for model modes and rates. Test with restricted
 keys and ensure auxiliary aliases are not usable for chat completions.
-The actual pinned runtime and account have not been tested in this PR.
+The guard was checked with a local LiteLLM 1.111.0 and a loopback mock
+upstream; the deployed image and the Go account have not been tested.
 
 ### Persistent memory and vectors
 
