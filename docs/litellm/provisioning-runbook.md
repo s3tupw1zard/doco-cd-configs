@@ -1,30 +1,28 @@
 # LiteLLM agent infrastructure: provisioning runbook
 
-Operator runbook for bringing up the Milvus vector backend behind LiteLLM 1.111.0
-and issuing the identities used by Autolearn, review/decision callers, Codesearch
-and the skill auto-approver.
+Operator runbook for the LiteLLM 1.111.0 proxy behind Doco-CD and the identities
+used by Autolearn, review/decision callers and the skill auto-approver.
 
 **Nothing in this runbook has been run against a live system.** All values are
 placeholders. Never commit real values.
 
 ## 0. Basis and status
 
-Written against `main` @ `b77417c` and these unmerged pull requests:
+Written against `main` @ `9333609` and this unmerged pull request:
 
 |Source|State when written|Provides|
 |---|---|---|
 |#1348 @ `e78c3db`|draft|Auxiliary alias guard, restricted-key recipe, marketplace auth, prompt storage off|
-|#1349 @ `df02007`|draft|`docs/litellm/agent-api-contracts.md`|
-|#1350 @ `a9b37f4`|draft|Milvus stack, `apps/litellm/vector/` (guide, `admin.sh`), `/milvus` secrets|
+
+The contracts document is on `main` as
+`docs/litellm/agent-api-contracts.md` (#1349); #1351 added this runbook.
 
 The Qdrant teardown is already merged: #1347, #1352 and #1353 are on `main`.
 `apps/litellm/memory/`, the `litellm-vector` stack entry and its teardown notes
 are gone. Only the Infisical cleanup and the host residue check remain
 (section 4).
 
-`apps/litellm/vector/`, the `milvus` generator and the `/milvus` entries **do not
-exist on `main` until #1350 is merged**. Re-check this runbook if any of the
-remaining pull requests changes.
+Re-check this runbook if #1348 changes before it is merged.
 
 Evidence labels used below:
 
@@ -36,8 +34,8 @@ Evidence labels used below:
 |`[unverified]`|Assumption or vendor behaviour. Confirm live.|
 |`[proposed]`|Recommendation or naming made by this runbook. Not implemented anywhere.|
 
-`[unverified]` also covers vendor behaviour (Infisical, Doco-CD, MinIO, Milvus);
-there is no separate `[vendor]` label.
+`[unverified]` also covers vendor behaviour (Infisical, Doco-CD); there is no
+separate `[vendor]` label.
 
 Placeholders: `PROXY_HOST` (an environment variable you set), `<...-user-id>`,
 `<key-hash>`, `<canary>`.
@@ -49,17 +47,15 @@ Open questions are listed in section 6. Resolve them before the step they block.
 
 ## 1. Identities and rights
 
-**No identity below ever receives `LITELLM_MASTER_KEY`.** The master key, the
-Milvus root password and `LITELLM_SALT_KEY` stay with the operator and the
-services that need them. Never give an agent a proxy-admin key.
+**No identity below ever receives `LITELLM_MASTER_KEY`.** The master key and
+`LITELLM_SALT_KEY` stay with the operator and the services that need them. Never
+give an agent a proxy-admin key.
 
-|Identity|LiteLLM user|`models`|`allowed_routes`|Vector index grant|
-|---|---|---|---|---|
-|Autolearn storage (and Skills Hub submitter)|`<autolearn-user-id>`, role `internal_user`|`["go-text-embedding-3-small"]`, only so that the list is not empty|`["/v1/memory", "/skill-hub"]`|none|
-|Autolearn inference (also covers review and decisions)|`<autolearn-inference-user-id>` `[proposed]`|`["go-jev-1.14"]`|`["/v1/decisions", "/v1/models", "/model/info"]`, optionally plus `"/v1/systemone"`|none|
-|Codesearch (RW)|`<codesearch-rw-user-id>`|`["go-qwen3-embedding-8b"]`|`["/v1/embeddings", "/milvus"]`|`codesearch_chunks`: `["read", "write"]`|
-|Separate read-only consumer (RO), only if one exists|`<codesearch-ro-user-id>`|`["go-qwen3-embedding-8b"]`|`["/v1/embeddings", "/milvus"]`|`codesearch_chunks_ro`: `["read"]`|
-|Skill auto-approver (own service)|`<approver-user-id>`, role `proxy_admin`|one alias|`["/skill-hub/submissions"]` `[proposed]`|none|
+|Identity|LiteLLM user|`models`|`allowed_routes`|
+|---|---|---|---|
+|Autolearn storage (and Skills Hub submitter)|`<autolearn-user-id>`, role `internal_user`|`["go-text-embedding-3-small"]`, only so that the list is not empty|`["/v1/memory", "/skill-hub"]`|
+|Autolearn inference (also covers review and decisions)|`<autolearn-inference-user-id>` `[proposed]`|`["go-jev-1.14"]`|`["/v1/decisions", "/v1/models", "/model/info"]`, optionally plus `"/v1/systemone"`|
+|Skill auto-approver (own service)|`<approver-user-id>`, role `proxy_admin`|one alias|`["/skill-hub/submissions"]` `[proposed]`|
 
 Rules:
 
@@ -68,38 +64,16 @@ Rules:
   and a trailing `*` is a real wildcard for **every** role: `/v1/*` grants every
   `/v1` route, not a literal prefix. Never use a wildcard; list each route
   explicitly. `[source]`
-- Only a proxy admin can set `allowed_routes` and
-  `allowed_vector_store_indexes`, apart from the `llm_api_routes` /
+- Only a proxy admin can set `allowed_routes`, apart from the `llm_api_routes` /
   `info_routes` presets that `key_type` selects. Key generation itself is
   admin-only, so this is not a bypass; the preset path is not live-tested here
   `[unverified]`. `[source]`
 - Every key issued from this runbook carries
   `"metadata": {"store_prompts_in_spend_logs": false}` (see "Spend logs").
-- **A read-only consumer never gets `codesearch_chunks`** (the RW alias), only
-  `codesearch_chunks_ro`.
-- Index permissions are not a security boundary for Milvus. The boundary is the
-  dedicated Milvus user behind each vector store. `[PR #1350]`
 
-> **Warning: project and worktree separation is a filter, NOT an access
-> boundary.** All projects share one collection (`codesearch_chunks_v1`).
-> Whoever holds a Codesearch key can read **every namespace**, and with the RW key
-> can also overwrite or soft-delete every namespace. Separate keys per project
-> require **one collection per project** with an identical schema, each with its
-> own alias and grant. For real isolation each project also needs its own Milvus
-> users, passwords and LiteLLM stores, because all collections granted to one
-> Milvus user form one trust domain. `[PR #1350]` Do not index code into the
-> shared collection that any key holder must not see.
-
-|Milvus user|LiteLLM store|Privileges per granted collection|
-|---|---|---|
-|`litellm_codesearch_rw`|`milvus-codesearch-rw`|Search, Query, Insert, Upsert|
-|`litellm_codesearch_ro`|`milvus-codesearch-ro`|Search, Query|
-
-Neither may delete entities, or create, change or drop collections. Both get more
-than the table shows: read-only metadata access through the built-in `public`
-role, and inherent rights over their own user. The exact `public` set
-(`DescribeCollection`, `ListAliases`, `IndexDetail`) is `[unverified]` for
-v2.6.27 and is not a pass/fail criterion of the gate. `[PR #1350]`
+**No vector-store backend is configured.** The backend choice is open; this
+runbook issues no Codesearch or other vector identity, and grants no index
+permission or alias. Native `/v1/memory` remains the Autolearn storage API.
 
 ### Autolearn
 
@@ -155,8 +129,8 @@ If the approver service is built:
   roles, admins included. `[source]` That the restricted key can still list,
   read and approve is `[unverified]`.
 - A proxy-admin key without that restriction is nearly as powerful as the master
-  key, publishes its own Hub writes without review and skips vector index checks.
-  `[source]` Never issue it unrestricted.
+  key and publishes its own Hub writes without review. `[source]` Never issue it
+  unrestricted.
 - Always send `expected_revision`. If omitted it counts as `0`. `[source]`
 - Treat submission content as untrusted input; do not let it steer the approval
   logic. `[proposed]`
@@ -168,7 +142,7 @@ Two measures, both required:
 |Measure|Where|State|
 |---|---|---|
 |`general_settings.store_prompts_in_spend_logs: false`|proxy config, global|in #1348; `main` still sets `true`|
-|`"metadata": {"store_prompts_in_spend_logs": false}`|every issued key (defense in depth)|step 7|
+|`"metadata": {"store_prompts_in_spend_logs": false}`|every issued key (defense in depth)|step 2|
 
 #1348's guard also removes the client header
 `litellm-disable-message-redaction`. `[PR #1348]`
@@ -206,25 +180,7 @@ spaces around `=`. Infisical: project and environment as referenced in
 Generators print **new** values on every run. Never use them to replace existing
 values, above all `LITELLM_SALT_KEY` and `POSTGRES_PASSWORD`.
 
-### 2.1 `/milvus` `[PR #1350]`
-
-Generator: `bash scripts/generate-secrets.sh milvus` (prints all five), or the
-create-only bootstrap `bash scripts/generate-secrets.sh --infisical milvus`
-(dry run), then with `--apply`.
-
-|Variable|Consumed by|Notes|
-|---|---|---|
-|`MILVUS_ROOT_PASSWORD`|Milvus, operator|Applied on first initialisation only|
-|`MILVUS_MINIO_ACCESS_KEY`|MinIO, Milvus||
-|`MILVUS_MINIO_SECRET_KEY`|MinIO, Milvus||
-|`MILVUS_CODESEARCH_RW_PASSWORD`|LiteLLM|Becomes `MILVUS_CODESEARCH_RW_TOKEN` in Compose|
-|`MILVUS_CODESEARCH_RO_PASSWORD`|LiteLLM|Becomes `MILVUS_CODESEARCH_RO_TOKEN` in Compose|
-
-**Changing a password in Infisical alone rotates nothing in Milvus**, and
-`admin.sh init` does not help. Follow "Rotating a password" in
-`apps/litellm/vector/README.md`. `[PR #1350]`
-
-### 2.2 `/litellm` `[repo]`
+### 2.1 `/litellm` `[repo]`
 
 |Variable|Source|
 |---|---|
@@ -236,17 +192,15 @@ create-only bootstrap `bash scripts/generate-secrets.sh --infisical milvus`
 
 Manual values: `bash scripts/generate-secrets.sh --infisical litellm --apply --prompt`.
 
-### 2.3 Virtual keys (manual, `/key/generate`)
+### 2.2 Virtual keys (manual, `/key/generate`)
 
 No script generates these. They are created through the LiteLLM admin API in
-step 7 of section 3. The path convention is `/litellm/agents/<consumer>`;
+step 2 of section 3. The path convention is `/litellm/agents/<consumer>`;
 variable names and the consumer folder names are `[proposed]`.
 
 |Infisical path (`prod`)|Variables|Read access|
 |---|---|---|
 |`/litellm/agents/autolearn`|`AUTOLEARN_STORAGE_KEY`, `AUTOLEARN_INFERENCE_KEY`|Autolearn machine identity only|
-|`/litellm/agents/codesearch-indexer`|`CODESEARCH_RW_KEY`|Codesearch machine identity only|
-|`/litellm/agents/codesearch-reader`|`CODESEARCH_RO_KEY`|Read-only consumer's identity only (if one exists)|
 |`/litellm/agents/skill-approver`|`SKILL_APPROVER_ADMIN_KEY`|Approver service identity only|
 
 - One machine identity per consumer, **read only**, on exactly its own path.
@@ -258,7 +212,7 @@ variable names and the consumer folder names are `[proposed]`.
   including the one on `/litellm`, reaches `/litellm/agents` or its subfolders.
   If it cannot be excluded, stop and store no key. `[unverified]`
 
-### 2.4 Removed with Qdrant `[repo]`
+### 2.3 Removed with Qdrant `[repo]`
 
 `QDRANT_API_KEY`, its generator case and its bootstrap entry, together with
 `apps/litellm/memory/` and the `litellm-vector` stack entry. All of this is
@@ -267,48 +221,19 @@ residue check remain (section 4).
 
 ## 3. Sequence and gates
 
-Merge order: **#1348, then #1350**. The Qdrant teardown (#1347, #1352, #1353) is
+Merge order: **#1348 first**. The Qdrant teardown (#1347, #1352, #1353) is
 already merged. Do not start a step before the previous gate passes. Merging to
 `main` deploys automatically.
 
 |Step|Action|Gate to continue|
 |---|---|---|
 |1|Test #1348 on staging, merge it|Deployed and healthy; prompt storage off; count of old content rows reported|
-|2|Network, secrets, host capacity (**before** merging #1350)|All three confirmed|
-|3|Rebase and merge #1350; Doco-CD deploys|All containers healthy; no keys, no aliases yet|
-|4|`admin.sh init` twice|Both runs exit 0; both Milvus users ready|
-|5|Go-live gate: prove RBAC directly against Milvus|Every forbidden operation rejected|
-|6|Create real collection, grant, register via `/v1/indexes`|Alias listed|
-|7|Spend logs off, issue keys|Key properties match section 1|
-|8|Smoke tests and spend-log check|All pass|
-|9|Enable Autolearn and Codesearch live||
+|2|Spend logs off, issue keys|Key properties match section 1|
+|3|Smoke tests and spend-log check|All pass|
+|4|Enable Autolearn live||
 
-The Qdrant teardown already landed on `main` before #1350; only its Infisical
-cleanup and the host residue check remain (section 4).
-
-### Rebasing and conflicts
-
-The branch with the conflicts is always edited by the work session that owns the
-**following** pull request. The coordinator controls the order:
-
-1. Merge #1348.
-2. The Milvus session rebases `feature/milvus-vector-backend` onto `main` and
-   resolves the conflicts.
-3. Merge #1350.
-
-- Conflicts found with `git merge-tree` on the commits in section 0:
-  - #1348 with #1350: `apps/litellm/compose.litellm.yaml`.
-  - #1350 (`a9b37f4`) with current `main` (`b77417c`): `README.md`,
-    `scripts/bootstrap-infisical.py`, `scripts/generate-secrets.sh` (the Qdrant
-    removal against the Milvus additions). Resolution rule: keep `main`'s Qdrant
-    removal and add the Milvus entries, so `qdrant` stays out and `milvus` comes
-    in.
-- `config-revision` after #1348 and #1350 is **one combined value**. #1348
-  deploys `go-auxiliary-v2` and #1350 carries `go-aux-milvus-v1`; the resolved
-  value must differ from **both** so that the LiteLLM container is recreated with
-  the new configuration. `[proposed]` Resolving to `go-auxiliary-v2` or
-  `go-aux-milvus-v1` alone leaves the container with stale configuration.
-  Re-check the merged value before deploy.
+The Qdrant teardown is already on `main`; only its Infisical cleanup and the host
+residue check remain (section 4).
 
 ### Step 1: #1348
 
@@ -341,195 +266,10 @@ WHERE coalesce(messages::text, '')             NOT IN ('', 'null', '{}', '[]', '
 The count covers the three columns only; error details in `metadata` are not
 included.
 
-### Step 2: prerequisites for #1350
-
-On the Docker host:
-
-```bash
-docker network create --internal milvus-api
-```
-
-Secrets, from a checkout of the #1350 branch (private terminal,
-`INFISICAL_DOMAIN` set, temporary provisioning token):
-
-```bash
-bash scripts/generate-secrets.sh --infisical milvus
-bash scripts/generate-secrets.sh --infisical milvus --apply
-```
-
-Grant the Doco-CD identity read access to `/milvus` (section 4) and revoke the
-provisioning token.
-
-Capacity: container limits are Milvus 8 GB / 4 CPUs, MinIO 2 GB / 1 CPU, etcd
-1 GB / 1 CPU, in addition to what the host already runs. `[PR #1350]`
-
-The `litellm` stack depends on the network and the secrets; its redeployment
-fails without them. Back up the LiteLLM database before merging.
-
-### Step 3: merge and deploy
-
-Merge #1350. Doco-CD polls `main` every 300 seconds. `[repo]` Do not start a
-second Compose project by hand. **Issue no virtual key with Milvus index
-permissions and register no index alias until step 5 has passed.** `[PR #1350]`
-
-### Step 4: initialise Milvus users (run twice)
-
-On the Docker host, from an up-to-date checkout of `main`:
-
-```bash
-bash apps/litellm/vector/admin.sh init
-bash apps/litellm/vector/admin.sh init   # second run must exit 0 as well
-```
-
-`init` reads the user passwords from the running `litellm` container and the root
-password from the `milvus` container. It creates missing roles and users and
-never changes the password of an existing user. It sends `users/grant_role` on
-every run; whether Milvus 2.6.27 accepts re-granting an existing role as success
-is `[unverified]`, so the second run is part of the gate. `[PR #1350]` Never run
-it from an agent host.
-
-### Step 5: go-live gate (RBAC directly against Milvus)
-
-Follow "Go-live gate", step 3, in `apps/litellm/vector/README.md` `[PR #1350]`.
-It creates the throwaway collection `rbac_check`, grants it, checks the exact
-rights, runs the read-only user's calls and cleans up (`admin.sh revoke`, drop).
-Do the additional checks in section 5.5 **before** its revoke and drop.
-
-Required results:
-
-|Operation|`litellm_codesearch_rw`|`litellm_codesearch_ro`|
-|---|---|---|
-|search, query on the granted collection|succeeds|succeeds|
-|insert, upsert|**succeeds**|**rejected**|
-|entity delete|**rejected**|**rejected**|
-|drop collection|**rejected**|**rejected**|
-|create collection|**rejected**|**rejected**|
-|read of an ungranted collection|**rejected**|**rejected**|
-
-If anything marked rejected succeeds, or fails for another reason: stop, issue no
-keys, fix and repeat. Repeat this gate after every Milvus image update, metadata
-restore or manual RBAC change. `[PR #1350]`
-
-### Step 6: real collection and index registration
-
-Before creating the collection, measure the embedding dimension from a real
-response with a temporary auxiliary key that has no Milvus rights (section 5.8).
-Run the smoke script **without** `--dimensions` first and read the printed
-dimension; `--dimensions go-qwen3-embedding-8b=4096` only asserts an expectation
-(`[unverified]` until measured), it does not measure anything. Do not create the
-collection before the measured dimension is known. Create the temporary key ad
-hoc with the #1348 recipe and delete it; step 7 does not issue it.
-
-|Property|Value|
-|---|---|
-|Database, collection|`default`, `codesearch_chunks_v1`|
-|Alias|`codesearch_chunks` (RW store)|
-|Primary key|`chunk_uid`, `VARCHAR(512)`; contains namespace and generation|
-|Vector field (`annsField`)|`embedding`, dimension `4096` (Qwen3-Embedding-8B)|
-|Metric|`COSINE`|
-|Vector index|`AUTOINDEX` recommended (no search parameters needed). If HNSW is chosen explicitly: `M=16`, `efConstruction=200`, search with `ef=64`|
-|Scalar indexes (`INVERTED`)|`namespace`, `project_id`, `generation`, `model_fp`, `deleted`, `language`; `file_path` optional|
-
-|Field|Type|
-|---|---|
-|`chunk_uid`|`VARCHAR(512)`, primary key|
-|`chunk_id`|`INT64`|
-|`model_fp`|`VARCHAR(128)`|
-|`project_id`|`VARCHAR(256)`|
-|`namespace`|`VARCHAR(256)`|
-|`generation`|`INT64`|
-|`content_hash`|`VARCHAR(64)`|
-|`language`|`VARCHAR(32)`, NOT NULL; empty string if unknown|
-|`chunk_type`|`VARCHAR(64)`, NOT NULL|
-|`file_path`|`VARCHAR(1024)`, NOT NULL, relative|
-|`start_line`|`INT64`, NOT NULL, 1-based inclusive|
-|`end_line`|`INT64`, NOT NULL, 1-based inclusive|
-|`deleted`|`BOOL`, default `false`|
-|`embedding`|float vector, 4096|
-
-All scalar fields are `NOT NULL` (Milvus's default `nullable: false`); string
-fields store an empty string when the value is unknown. `enable_dynamic_field` is
-`false`. These types, lengths and constraints are the answered Q7b from the
-Codesearch schema decision, confirmed by the Codesearch lead.
-
-- **There is no text field.** Code content stays local; results are mapped back
-  through `chunk_uid` / `chunk_id`. File paths and project identifiers are still
-  stored in Milvus.
-- **Every search and query filters `deleted == false`.** The field default does
-  not replace the client contract: set `deleted` on every entity.
-- A model with a different dimension needs its **own collection**. `model_fp` only
-  prevents mixing vectors of the same dimension.
-- A later change to a field type or length means a new collection; the schema
-  above is fixed.
-
-As `root` on the Docker host, create `codesearch_chunks_v1` with its indexes and
-load it. Milvus reports most errors as HTTP 200, so the helper below checks
-`"code":0` and aborts otherwise. The field types follow the answered Q7b
-(Codesearch schema decision).
-
-```bash
-export PROXY_HOST='<proxy-host>'
-set -euo pipefail
-ROOT_PASSWORD=$(docker exec milvus printenv COMMON_SECURITY_DEFAULTROOTPASSWORD)
-milvus_root() { # path json
-  local body response
-  body=$(printf '%s' "$2" | sed 's/\\/\\\\/g; s/"/\\"/g')
-  response=$(printf 'header = "Authorization: Bearer root:%s"\nheader = "Content-Type: application/json"\ndata = "%s"\n' \
-    "$ROOT_PASSWORD" "$body" |
-    docker exec -i milvus curl -sS --config - "http://localhost:19530/v2/vectordb/$1")
-  if ! grep -Eq '"code": ?0([,}])' <<<"$response"; then
-    echo "Milvus rejected $1: $response" >&2
-    return 1
-  fi
-}
-milvus_root collections/create '{"collectionName":"codesearch_chunks_v1","schema":{"autoId":false,"enableDynamicField":false,"fields":[{"fieldName":"chunk_uid","dataType":"VarChar","isPrimary":true,"elementTypeParams":{"max_length":"512"}},{"fieldName":"chunk_id","dataType":"Int64"},{"fieldName":"model_fp","dataType":"VarChar","elementTypeParams":{"max_length":"128"}},{"fieldName":"project_id","dataType":"VarChar","elementTypeParams":{"max_length":"256"}},{"fieldName":"namespace","dataType":"VarChar","elementTypeParams":{"max_length":"256"}},{"fieldName":"generation","dataType":"Int64"},{"fieldName":"content_hash","dataType":"VarChar","elementTypeParams":{"max_length":"64"}},{"fieldName":"language","dataType":"VarChar","elementTypeParams":{"max_length":"32"}},{"fieldName":"chunk_type","dataType":"VarChar","elementTypeParams":{"max_length":"64"}},{"fieldName":"file_path","dataType":"VarChar","elementTypeParams":{"max_length":"1024"}},{"fieldName":"start_line","dataType":"Int64"},{"fieldName":"end_line","dataType":"Int64"},{"fieldName":"deleted","dataType":"Bool","defaultValue":false},{"fieldName":"embedding","dataType":"FloatVector","elementTypeParams":{"dim":"4096"}}]},"indexParams":[{"fieldName":"embedding","indexName":"embedding","metricType":"COSINE","params":{"index_type":"AUTOINDEX"}}]}'
-for field in namespace project_id generation model_fp deleted language; do
-  milvus_root indexes/create "{\"collectionName\":\"codesearch_chunks_v1\",\"fieldName\":\"$field\",\"indexName\":\"${field}_idx\",\"params\":{\"index_type\":\"INVERTED\"}}"
-done
-milvus_root collections/load '{"collectionName":"codesearch_chunks_v1"}'
-unset ROOT_PASSWORD
-unset -f milvus_root
-```
-
-The five types above are confirmed by the Codesearch lead: `language`
-`VarChar(32)`, `chunk_type` `VarChar(64)`, `file_path` `VarChar(1024)`,
-`start_line` / `end_line` `Int64`, all NOT NULL, `file_path` relative; `file_path`
-keeps its optional index. The request shape itself is `[unverified]` until the
-first run; a schema error comes back as a non-zero `code`.
-
-Then grant the collection:
-
-```bash
-bash apps/litellm/vector/admin.sh grant codesearch_chunks_v1
-```
-
-Register the alias with the master key (private operator terminal). For
-Codesearch itself, register **only the RW alias**:
-
-```bash
-read -rsp "LiteLLM master key: " ADMIN_KEY; echo
-curl -sS --fail-with-body "https://$PROXY_HOST/v1/indexes" \
-  -H @<(printf 'Authorization: Bearer %s\n' "$ADMIN_KEY") \
-  -H 'Content-Type: application/json' \
-  -d '{"index_name":"codesearch_chunks","litellm_params":{"vector_store_index":"codesearch_chunks_v1","vector_store_name":"milvus-codesearch-rw"}}'
-```
-
-Only if a separate read-only consumer exists:
-
-```bash
-curl -sS --fail-with-body "https://$PROXY_HOST/v1/indexes" \
-  -H @<(printf 'Authorization: Bearer %s\n' "$ADMIN_KEY") \
-  -H 'Content-Type: application/json' \
-  -d '{"index_name":"codesearch_chunks_ro","litellm_params":{"vector_store_index":"codesearch_chunks_v1","vector_store_name":"milvus-codesearch-ro"}}'
-```
-
-Indexes live in the LiteLLM database. The running proxy picks them up on its
-periodic reload. `[PR #1350]`
-
-### Step 7: spend logs and keys
+### Step 2: spend logs and keys
 
 Confirm that #1348's `store_prompts_in_spend_logs: false` is deployed. Complete
-the subfolder gate in section 2.3.
+the subfolder gate in section 2.2.
 
 Create users. **Always send `"auto_create_key": false`**: the default creates an
 additional key on `/user/new`. `[source]`
@@ -554,24 +294,16 @@ admin_post /user/new '{"user_id":"<autolearn-user-id>","user_role":"internal_use
 Repeat `/user/new` for the other `<...-user-id>` values in section 1.
 
 Each command below prints one `VARIABLE_NAME=value` line. Store it directly in its
-path from section 2.3; do not redirect it into a file in the repository.
+path from section 2.2; do not redirect it into a file in the repository.
 
 ```bash
 admin_post /key/generate '{"key_alias":"autolearn-storage","user_id":"<autolearn-user-id>","models":["go-text-embedding-3-small"],"allowed_routes":["/v1/memory","/skill-hub"],"metadata":{"store_prompts_in_spend_logs":false}}' | jq -er 'select(.key and (.key | startswith("sk-"))) | "AUTOLEARN_STORAGE_KEY=" + .key'
 
 admin_post /key/generate '{"key_alias":"autolearn-inference","user_id":"<autolearn-inference-user-id>","models":["go-jev-1.14"],"allowed_routes":["/v1/decisions","/v1/models","/model/info"],"metadata":{"store_prompts_in_spend_logs":false}}' | jq -er 'select(.key and (.key | startswith("sk-"))) | "AUTOLEARN_INFERENCE_KEY=" + .key'
-
-admin_post /key/generate '{"key_alias":"codesearch-rw","user_id":"<codesearch-rw-user-id>","models":["go-qwen3-embedding-8b"],"allowed_routes":["/v1/embeddings","/milvus"],"allowed_vector_store_indexes":[{"index_name":"codesearch_chunks","index_permissions":["read","write"]}],"metadata":{"store_prompts_in_spend_logs":false}}' | jq -er 'select(.key and (.key | startswith("sk-"))) | "CODESEARCH_RW_KEY=" + .key'
 ```
 
 If the inference client needs System One, use
 `"allowed_routes":["/v1/decisions","/v1/systemone","/v1/models","/model/info"]`.
-
-Only if a separate read-only consumer exists:
-
-```bash
-admin_post /key/generate '{"key_alias":"codesearch-ro","user_id":"<codesearch-ro-user-id>","models":["go-qwen3-embedding-8b"],"allowed_routes":["/v1/embeddings","/milvus"],"allowed_vector_store_indexes":[{"index_name":"codesearch_chunks_ro","index_permissions":["read"]}],"metadata":{"store_prompts_in_spend_logs":false}}' | jq -er 'select(.key and (.key | startswith("sk-"))) | "CODESEARCH_RO_KEY=" + .key'
-```
 
 Only when the approver service exists:
 
@@ -582,23 +314,17 @@ admin_post /key/generate '{"key_alias":"skill-approver","user_id":"<approver-use
 
 Then `unset ADMIN_KEY`.
 
-The top-level `allowed_vector_store_indexes` field is stored in key metadata, next
-to the fields sent in `metadata`; the permission check reads it there. `[source]`
-
 If a key is wrong or exposed, block or delete it (`/key/block`, `/key/delete`)
 and issue a new one.
 
-### Steps 8 and 9
+### Steps 3 and 4
 
-Run sections 5.8 and 5.9. Enable Autolearn and Codesearch against production only
-after every check passes and the residual limit under "Spend logs" is accepted.
+Run sections 5.4 and 5.5. Enable Autolearn against production only after every
+check passes and the residual limit under "Spend logs" is accepted.
 
 Client obligations: filter secrets and personal data before sending memory,
-skills or embeddings; the embedding models are listed without zero data
-retention `[unverified]`. Codesearch never sends `dbName` or partition fields,
-sets `deleted` on every entity, filters `deleted == false` on every search and
-query, checks `deleted` on `get` results, and never hard-deletes. Milvus reports
-many errors as HTTP 200 with a non-zero `code`. `[PR #1350]` `[PR #1349]`
+skills or embeddings; the embedding models are listed without zero data retention
+`[unverified]`. `[PR #1349]`
 
 ## 4. Doco-CD and Infisical permissions
 
@@ -616,15 +342,14 @@ exist can only be checked in Infisical.
 |`/doco-cd`|controller stacks (both targets)|
 |`/searxng`|`searxng`|
 |`/crawl4ai`|`crawl4ai`, `morphic`|
-|`/litellm`|`litellm`. **Not `/litellm/agents`** (section 2.3)|
-|`/milvus`|`milvus`, `litellm` (RW/RO passwords) `[PR #1350]`|
+|`/litellm`|`litellm`. **Not `/litellm/agents`** (section 2.2)|
 |`/morphic`|`morphic`|
 
 - Doco-CD gets no create, update or delete rights.
 - Provisioning uses a separate temporary identity with list and create rights,
   revoked after use. `[repo]`
-- No Autolearn, Codesearch or approver workload gets read access to `/litellm`
-  itself or to `/milvus`; each reads only its own path from section 2.3.
+- No Autolearn or approver workload gets read access to `/litellm` itself; each
+  reads only its own path from section 2.2.
 
 ### Qdrant cleanup (teardown already merged) `[repo]`
 
@@ -674,128 +399,37 @@ Then delete the secrets above.
 |---|---|
 |#1347 (merged): 11 tests pass|Reported in the PR; not re-run for this runbook|
 |#1348: 28 tests pass; guard behaviour against a local proxy and mock upstream|Reported in the PR; not re-run|
-|#1350: 29 offline tests pass, including `docker compose config`|Reported in the PR; not re-run|
-|Merge conflicts in section 3|`git merge-tree`, run for this runbook|
-|Key fields, admin-only grants, `/milvus` read and write operations, `/v1/indexes` admin-only, route restriction applies to admins, submission revision handling, key-level `store_prompts_in_spend_logs`, spend-log columns|Read in the 1.111.0 package source|
+|Key fields, admin-only grants, route restriction applies to admins, submission revision handling, key-level `store_prompts_in_spend_logs`, spend-log columns|Read in the 1.111.0 package source|
 
-Offline tests to re-run after conflict resolution:
+Offline tests to re-run:
 
 ```bash
 python3 -m unittest discover -s apps/litellm/tests
 bash -n scripts/generate-secrets.sh
-bash -n apps/litellm/vector/admin.sh   # exists with #1350
 python3 -m py_compile scripts/bootstrap-infisical.py
 ```
 
 Expected: all tests `OK`, no output from the other commands.
 
-### Verifiable only live (5.2 to 5.9)
+### Verifiable only live (5.2 to 5.5)
 
 None of the following has been run.
 
-### 5.2 Prerequisites
+### 5.2 Deployment
 
 |Command|Expected|
 |---|---|
-|`docker network inspect milvus-api --format '{{.Internal}}'`|`true`|
-|`bash scripts/generate-secrets.sh --infisical milvus` (after apply)|five `Keep /milvus/...` lines|
-|`docker info --format '{{.NCPU}} {{.MemTotal}}'` and `free -h`|headroom for 11 GB of limits|
-
-### 5.3 Deployment
-
-|Command|Expected|
-|---|---|
-|`docker inspect -f '{{.Name}} {{.State.Health.Status}}' milvus milvus-etcd milvus-minio`|all `healthy`|
 |`docker inspect -f '{{.State.Status}} {{.State.StartedAt}}' litellm`|`running`, restarted after the merge|
-|`docker port milvus`|no output|
-|`docker network inspect milvus-api -f '{{range .Containers}}{{.Name}} {{end}}'`|only `litellm` and `milvus`|
-|`docker network inspect milvus_backend -f '{{range .Containers}}{{.Name}} {{end}}'`|only `milvus`, `milvus-etcd`, `milvus-minio`|
 |`curl -sS "https://$PROXY_HOST/health/liveliness"`|HTTP 200|
 
-`milvus-minio` health depends on a `curl` binary inside the MinIO image; that
-probe is `[unverified]` until the first deployment (#1350's README). If `curl` is
-missing, the check fails for an image reason, not because MinIO is broken.
-
-Unauthenticated and default-password requests must be rejected (non-zero `code`):
-
-```bash
-docker exec milvus curl -sS -H 'Content-Type: application/json' -d '{}' \
-  http://localhost:19530/v2/vectordb/collections/list
-docker exec milvus curl -sS -H 'Content-Type: application/json' -H 'Authorization: Bearer root:Milvus' -d '{}' \
-  http://localhost:19530/v2/vectordb/collections/list
-```
-
-### 5.4 `admin.sh init`
-
-Expected output on each of the two runs: `Ready: litellm_codesearch_rw` and
-`Ready: litellm_codesearch_ro`, exit code 0 twice. The second run is
-`[unverified]` until run live: the offline tests mock `users/grant_role`, so they
-do not prove that Milvus 2.6.27 accepts a re-grant. A non-zero exit from the
-second run blocks the gate.
-
-### 5.5 RBAC calls
-
-The read-only user's calls and expected responses are in the go-live gate in
-`apps/litellm/vector/README.md` `[PR #1350]` (`HTTP 200`, `"code":0` for reads;
-`HTTP 403` `PermissionDenied` for insert, upsert, delete and drop).
-
-Additionally check the writer and the remaining rows of the table in step 5. Run
-in the same shell, after the gate's read-only checks and before its revoke and
-drop. These request shapes are `[unverified]`.
-
-```bash
-read -rsp 'RW password: ' RW_PASSWORD; echo
-milvus_rw() { # path json
-  printf 'header = "Authorization: Bearer litellm_codesearch_rw:%s"\n' "$RW_PASSWORD" |
-    docker exec -i milvus curl -sS --config - -H 'Content-Type: application/json' \
-      -w '\nHTTP %{http_code}\n' -d "$2" "http://localhost:19530/v2/vectordb/$1"
-}
-CREATE_JSON='{"schema":{"autoId":false,"enableDynamicField":false,"fields":[{"fieldName":"id","dataType":"Int64","isPrimary":true},{"fieldName":"vector","dataType":"FloatVector","elementTypeParams":{"dim":"4"}},{"fieldName":"deleted","dataType":"Bool"}]},"indexParams":[{"fieldName":"vector","indexName":"vector","metricType":"L2"}]}'
-named() { # collection -> the create body with that collectionName
-  printf '{"collectionName":"%s",%s' "$1" "${CREATE_JSON#\{}"
-}
-milvus root collections/create "$(named rbac_check_ungranted)"
-# must succeed
-milvus_rw entities/query  '{"collectionName":"rbac_check","filter":"id == 1","outputFields":["id"]}'
-milvus_rw entities/insert '{"collectionName":"rbac_check","data":[{"id":2,"vector":[0.1,0.2,0.3,0.4],"deleted":false}]}'
-milvus_rw entities/upsert '{"collectionName":"rbac_check","data":[{"id":2,"vector":[0.1,0.2,0.3,0.4],"deleted":false}]}'
-# must be rejected
-milvus_rw entities/delete    '{"collectionName":"rbac_check","filter":"id == 2"}'
-milvus_rw collections/drop   '{"collectionName":"rbac_check"}'
-milvus_rw collections/create "$(named rbac_check_forbidden)"
-milvus_rw entities/query     '{"collectionName":"rbac_check_ungranted","filter":"id >= 0","limit":1}'
-milvus    ro collections/create "$(named rbac_check_forbidden)"
-milvus    ro entities/query     '{"collectionName":"rbac_check_ungranted","filter":"id >= 0","limit":1}'
-# cleanup; drop the forbidden collection too if a bug let it be created
-milvus root collections/drop '{"collectionName":"rbac_check_ungranted"}'
-milvus root collections/drop '{"collectionName":"rbac_check_forbidden"}' || true
-unset RW_PASSWORD CREATE_JSON; unset -f milvus_rw named
-```
-
-The `collections/create` shape is `[unverified]` until the gate runs; it mirrors
-the three-field `rbac_check` request in #1350's README. Cleanup of
-`rbac_check_forbidden` is `[unverified]` too: it should not exist, but drop it on
-failure before stopping so the gate can be repeated.
-
-A rejection counts only if the message names a permission problem; a schema or
-syntax error proves nothing.
-
-### 5.6 Index registration
-
-`GET https://<proxy-host>/v1/indexes` with the master key lists
-`codesearch_chunks` on `milvus-codesearch-rw` pointing to `codesearch_chunks_v1`.
-`codesearch_chunks_ro` (on `milvus-codesearch-ro`) appears only if a read-only
-consumer was set up.
-
-### 5.7 Keys
+### 5.3 Keys
 
 `GET https://<proxy-host>/key/info?key=<key-hash>` with the master key (use the
 hash, not the key, so that the key does not appear in URLs or logs). Expected:
-`user_id`, `models`, `allowed_routes` as in section 1,
-`metadata.store_prompts_in_spend_logs` is `false`, and for Codesearch
-`metadata.allowed_vector_store_indexes` as in section 1.
+`user_id`, `models` and `allowed_routes` as in section 1, and
+`metadata.store_prompts_in_spend_logs` is `false`.
 
-### 5.8 Smoke tests
+### 5.4 Smoke tests
 
 Auxiliary aliases (uses a temporary key holding the three auxiliary aliases, the
 routes `/v1/embeddings` and `/v1/decisions` and the spend-log metadata, see
@@ -825,34 +459,19 @@ Per identity (synthetic data only):
 |Autolearn inference|`POST /v1/decisions` with `go-jev-1.14`; `/v1/systemone` only if listed|succeed|
 |Autolearn inference|`GET /v1/models`; `GET /model/info`|succeed|
 |Autolearn inference|`POST /v1/embeddings`; `POST /v1/chat/completions`; `GET /v1/memory`|rejected|
-|Codesearch RW|`upsert`; `search` with `"annsField":"embedding"` on `codesearch_chunks`|succeed|
-|Codesearch RW|`POST /milvus/v2/vectordb/entities/delete`|rejected|
-|RO consumer, if any|search on `codesearch_chunks_ro`|succeeds|
-|RO consumer, if any|upsert on `codesearch_chunks_ro`; any call using `codesearch_chunks`|rejected (403)|
 |approver|list the test submission; approve with a stale `expected_revision` after the submitter edited it|list succeeds; `409`, nothing published|
 |approver|approve with the current revision|succeeds; reject instead if it must not be published|
 |approver|`GET /key/list`; `POST /v1/embeddings`|rejected|
 
-`/milvus` calls go to `https://<proxy-host>/milvus/v2/vectordb/entities/<op>`
-with the alias as `collectionName`. Never send `dbName`.
+Also confirm: without a key, `/public/skill_hub` is empty (with #1348).
 
-Also confirm:
-
-- Searches with `"filter": "deleted == false"` hide a soft-deleted entity.
-- Data and Milvus users persist across a stack restart.
-- Volumes `etcd`, `minio` and `milvus` are backed up and restored as one set.
-- `admin.sh purge <collection>` (irreversible) removes soft-deleted entities;
-  test it on a throwaway collection.
-- Without a key, `/public/skill_hub` is empty (with #1348).
-
-### 5.9 Spend logs
+### 5.5 Spend logs
 
 Send synthetic requests whose text contains a unique random `<canary>` (letters
-and digits only): an embedding, a decision, a memory write, a Codesearch `upsert`
-through `/milvus`, and one request that fails with an error. Send them with the
-issued keys, and one embedding with a temporary key **without** the spend-log
-metadata, which tests the global setting. Spend logs are written in batches; wait
-a few minutes.
+and digits only): an embedding, a decision, a memory write, and one request that
+fails with an error. Send them with the issued keys, and one embedding with a
+temporary key **without** the spend-log metadata, which tests the global setting.
+Spend logs are written in batches; wait a few minutes.
 
 ```bash
 docker exec litellm printenv STORE_PROMPTS_IN_SPEND_LOGS
@@ -891,9 +510,7 @@ Finally remove all test memories, test skills, probe data and temporary keys.
 
 ## 6. Open questions
 
-None blocking. Q7b (types, lengths and nullability of the collection fields,
-dynamic field off) was answered by the Codesearch lead; the schema in step 6
-incorporates it.
+None blocking.
 
 Pending user decision, not blocking: whether to clean up spend-log rows already
 stored with content (count them first, section 3).
