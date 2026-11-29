@@ -139,13 +139,13 @@ class GuardTests(unittest.TestCase):
         for model in (
             "go-glm-5.3,go-jev-1.14",
             "go-jev-1.14,go-glm-5.3",
-            "chat-gpt-6-luna, go-text-embedding-3-small ",
+            "chat-deepseek-v4.1-flash, go-text-embedding-3-small ",
             "go-jev-1.14,",
             " go-jev-1.14",
             "go-qwen3-embedding-8b,go-text-embedding-3-small",
             ["go-glm-5.3", "go-jev-1.14"],
             ["go-jev-1.14"],
-            ["chat-gpt-6-luna", "go-glm-5.3,go-qwen3-embedding-8b"],
+            ["chat-deepseek-v4.1-flash", "go-glm-5.3,go-qwen3-embedding-8b"],
         ):
             for call_type in ("acompletion", "aembedding", "adecisions"):
                 with self.subTest(model=model, call_type=call_type):
@@ -167,7 +167,7 @@ class GuardTests(unittest.TestCase):
                 [{"model": "go-glm-5.3", field: [aux]}],
             ):
                 for fields in ({field: value}, {"router_settings_override": {field: value}}):
-                    for model in ("go-glm-5.3", "chat-gpt-6-luna"):
+                    for model in ("go-glm-5.3", "chat-deepseek-v4.1-flash"):
                         with self.subTest(model=model, fields=fields), \
                                 self.assertRaises(HTTPException) as error:
                             self.request(headers, model, **fields)
@@ -223,7 +223,7 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(data["tools"], tools)
         self.assertEqual(data["fallbacks"][0]["tools"], tools)
         # A tool name must not turn a non-Go request into Go traffic either.
-        data = self.request({}, "chat-gpt-6-luna",
+        data = self.request({}, "chat-deepseek-v4.1-flash",
                             fallbacks=[{"model": "chat-glm-5.3-flash", "tools": tools}])
         self.assertEqual(data["extra_headers"],
                          {"Authorization": "client-secret", "Cookie": "secret"})
@@ -265,10 +265,10 @@ class GuardTests(unittest.TestCase):
         headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
         # A retry into Go is refused even when the primary model is not Go.
         with self.assertRaises(HTTPException):
-            self.request(headers, "chat-gpt-6-luna",
+            self.request(headers, "chat-deepseek-v4.1-flash",
                          fallbacks=[{"model": "go-glm-5.3", "api_key": "caller-key"}])
-        other = [{"model": "chat-gpt-6-luna", "api_key": "caller-key"}]
-        data = self.request({}, "chat-gpt-6-luna", fallbacks=other)
+        other = [{"model": "chat-deepseek-v4.1-flash", "api_key": "caller-key"}]
+        data = self.request({}, "chat-deepseek-v4.1-flash", fallbacks=other)
         self.assertEqual(data["fallbacks"], other)
         # Deliberately unchanged: top-level api_key, extra_body, and request
         # content of an entry which merely uses these key names.
@@ -293,7 +293,7 @@ class GuardTests(unittest.TestCase):
     def test_custom_llm_provider_rejected_for_every_model(self):
         headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
         for model in ("go-glm-5.3", "opencode_go/glm-5.3", ["chat-x", "go-glm-5.3"],
-                      "chat-gpt-6-luna", "chat-glm-5.3-flash", "x,chat-gpt-6-luna", "unknown"):
+                      "chat-deepseek-v4.1-flash", "chat-glm-5.3-flash", "x,chat-deepseek-v4.1-flash", "unknown"):
             with self.subTest(model=model):
                 self.request(headers, model)
                 for value in ("openrouter", ""):
@@ -303,7 +303,7 @@ class GuardTests(unittest.TestCase):
         self.assert_provider_rejected(None, "aget_responses", custom_llm_provider="openai")
 
     def test_custom_llm_provider_in_fallback_entry_rejected_for_every_model(self):
-        entry = {"model": "chat-gpt-6-luna", "custom_llm_provider": "openrouter"}
+        entry = {"model": "chat-deepseek-v4.1-flash", "custom_llm_provider": "openrouter"}
         for field in ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks"):
             for value in ([entry], entry, [{"custom_llm_provider": None}],
                           [{"chat-x": [entry]}], [{"model": "chat-x", field: [entry]}]):
@@ -319,7 +319,7 @@ class GuardTests(unittest.TestCase):
                 data = self.request({}, "", call_type, custom_llm_provider="openai")
                 self.assertEqual(data["custom_llm_provider"], "openai")
                 self.assert_provider_rejected(
-                    "chat-gpt-6-luna", call_type, custom_llm_provider="openai")
+                    "chat-deepseek-v4.1-flash", call_type, custom_llm_provider="openai")
 
     def test_chat_fallback_keeps_guard_headers(self):
         headers = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
@@ -331,7 +331,7 @@ class GuardTests(unittest.TestCase):
             "User-Agent": "opencode/2.3.2", "x-opencode-session": "valid-session"})
 
     def test_comma_list_with_go_name_needs_session(self):
-        for model in ("x,go-glm-5.3", "chat-gpt-6-luna, opencode_go/glm-5.3"):
+        for model in ("x,go-glm-5.3", "chat-deepseek-v4.1-flash, opencode_go/glm-5.3"):
             with self.subTest(model=model):
                 with self.assertRaises(HTTPException) as error:
                     self.request({"user-agent": "opencode/2.3.2"}, model)
@@ -340,7 +340,7 @@ class GuardTests(unittest.TestCase):
                     {"user-agent": "opencode/2.3.2", "x-opencode-session": "s1"}, model)
                 self.assertEqual(data["extra_headers"], {
                     "User-Agent": "opencode/2.3.2", "x-opencode-session": "s1"})
-        untouched = self.request({}, "x,chat-gpt-6-luna")
+        untouched = self.request({}, "x,chat-deepseek-v4.1-flash")
         self.assertEqual(untouched["extra_headers"],
                          {"Authorization": "client-secret", "Cookie": "secret"})
 
@@ -355,14 +355,14 @@ class GuardTests(unittest.TestCase):
                     {"user-agent": "opencode/2.3.2", "x-opencode-session": "s1"}, model)
                 self.assertEqual(data["extra_headers"], {
                     "User-Agent": "opencode/2.3.2", "x-opencode-session": "s1"})
-        untouched = self.request({}, ["chat-x", "chat-gpt-6-luna"])
+        untouched = self.request({}, ["chat-x", "chat-deepseek-v4.1-flash"])
         self.assertEqual(untouched["extra_headers"],
                          {"Authorization": "client-secret", "Cookie": "secret"})
 
     def test_redaction_opt_out_header_stripped(self):
         name = "litellm-disable-message-redaction"
         chat = {"user-agent": "opencode/2.3.2", "x-opencode-session": "valid-session"}
-        cases = [("go-glm-5.3", "acompletion"), ("chat-gpt-6-luna", "acompletion"),
+        cases = [("go-glm-5.3", "acompletion"), ("chat-deepseek-v4.1-flash", "acompletion"),
                  ("go-glm-5.3", "aresponses"), ("go-glm-5.3", "anthropic_messages")]
         cases += [(model, call_type) for model, call_types in AUXILIARY_CALLS.items()
                   for call_type in call_types]
@@ -398,7 +398,7 @@ class GuardTests(unittest.TestCase):
             self.request({"user-agent": "opencode/2.3.2"}, "opencode_go/glm-5.3")
 
     def test_non_go_untouched(self):
-        data = self.request({}, "chat-gpt-6-luna")
+        data = self.request({}, "chat-glm-5.3-flash")
         self.assertEqual(data["extra_headers"], {"Authorization": "client-secret", "Cookie": "secret"})
 
 
@@ -407,7 +407,7 @@ class PricingTests(unittest.TestCase):
         config = {"model_list": [
             {"litellm_params": {"model": "openrouter/example/model"}},
             {"litellm_params": {"model": "opencode_go/example"}},
-            {"litellm_params": {"model": "openai/gpt-6-luna"}},
+            {"litellm_params": {"model": "azure/example-chat"}},
         ]}
         self.assertEqual(prices.configured_models(config), {"example/model"})
 

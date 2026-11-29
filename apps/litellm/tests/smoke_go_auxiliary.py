@@ -42,7 +42,7 @@ def main():
     parser.add_argument("base")
     parser.add_argument("--dimensions", action="append", metavar="MODEL=N")
     parser.add_argument("--negative", action="store_true")
-    parser.add_argument("--foreign-model", default="chat-gpt-6-luna",
+    parser.add_argument("--foreign-model", default="chat-deepseek-v4.1-flash",
         help="model the restricted key must not reach (default: %(default)s)")
     parser.add_argument("--guard-key", action="store_true")
     parser.add_argument("--chat-model", default="go-glm-5.3-flash",
