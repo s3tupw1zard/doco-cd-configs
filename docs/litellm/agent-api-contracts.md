@@ -4,7 +4,7 @@ Contract for follow-up projects (codesearch, autolearn) that call this
 repository's LiteLLM proxy. State of `main` at commit `9159601`.
 
 **Nothing in this document has been live-tested.** No request was sent to a
-deployed proxy, a database, Milvus or a model provider.
+deployed proxy, a database or a model provider.
 
 ## Evidence labels
 
@@ -29,8 +29,8 @@ placeholders.
 - Send `Authorization: Bearer $LITELLM_AGENT_KEY`.
   `[source-verified 1.111.0]`
 - **Never give an agent the master key or any proxy-admin key.** Agents get a
-  restricted virtual key. Admin steps (key creation, skill approval, vector
-  index registration) are done by a person or a trusted server-side process.
+  restricted virtual key. Admin steps (key creation, skill approval) are done by
+  a person or a trusted server-side process.
   `[decision]`
 - The master key is configured as `general_settings.master_key` from
   `LITELLM_MASTER_KEY`. `[repo config]`
@@ -40,7 +40,7 @@ placeholders.
 | `models` | Restricts model aliases. An empty list (with no access groups) means **all** models. `[source-verified 1.111.0]` (`proxy/auth/auth_checks.py:5049`) |
 | `allowed_routes` | A non-empty list restricts the key to matching routes. Entries match by prefix (`/v1/memory` also covers `/v1/memory/{key}`) or wildcard (`/v1/*`). Python wrapper checked, Rust implementation (`auth_route_matches_prefix`, `rust_bridge/_native.pyi:530`) not checked. An empty list does not restrict LLM API routes, and it grants nothing extra: for a non-admin, routes that are neither LLM API nor self-managed (nor allowed by an info or role rule) stay admin-only (`proxy/auth/route_checks.py:421-436`). `[source-verified 1.111.0]` (`proxy/auth/route_checks.py:152`) |
 | Setting `allowed_routes` | Only `PROXY_ADMIN` can set it explicitly. Non-admins can request only preset route buckets through `key_type`. A key can also receive it from `litellm_settings.default_key_generate_params.allowed_routes` (`key_management_endpoints.py:1067-1087`); this repository does not set that `[repo config]`. `[source-verified 1.111.0]` (`proxy/management_endpoints/key_management_endpoints.py:1139`) |
-| `llm_api_routes` | A broad group. It includes chat, `/v1/skills` and the `/milvus` passthrough. Do not use it for a narrow agent key; list routes instead. It does not include `/v1/memory`. `[source-verified 1.111.0]` (`proxy/_types.py`, `LiteLLMRoutes`) |
+| `llm_api_routes` | A broad group. It includes chat and `/v1/skills`. Do not use it for a narrow agent key; list routes instead. It does not include `/v1/memory`. `[source-verified 1.111.0]` (`proxy/_types.py`, `LiteLLMRoutes`) |
 | `user_id` / `team_id` | Determine ownership and visibility of memory entries and skills. `[source-verified 1.111.0]` |
 
 A restricted key lists only the routes and models it needs. `[decision]`
@@ -56,9 +56,9 @@ A restricted key lists only the routes and models it needs. `[decision]`
 
 - `max_input_tokens` is declared metadata. Whether the proxy enforces it was not
   verified; chunk on the client side.
-- Measure the dimension from a real response before creating a collection. Use
-  one model and one dimension per collection; changing the model requires
-  re-embedding. `[decision]`
+- Measure the dimension from a real response before relying on it. Use one model
+  and one dimension consistently; changing the model requires re-embedding.
+  `[decision]`
 
 Request body: OpenAI format with `model`, `input`, and optionally
 `encoding_format` and `dimensions`.
@@ -351,91 +351,15 @@ GET https://<proxy-host>/v1/skills?custom_llm_provider=litellm_proxy&limit=10
 
 ## 6. Vector store
 
-- **Milvus** is the chosen backend, with **soft delete**. `[decision]`
-- Deployment, collection names, schema (apart from the `deleted` field below),
-  compaction and key provisioning values: **`[PENDING]`**. The operations
-  document will be `apps/litellm/vector/README.md`; it does **not exist** on
-  `main` yet. No Milvus deployment is on `main`.
-- `main` still contains the earlier Qdrant stack (`apps/litellm/memory/`); its
-  removal is proposed in the open PR #1347. Do not build against Qdrant.
-  `[repo config]` `[decision]`
-
-### Permissions are not a security boundary
-
-**The vector-store index permission is not a security boundary for Milvus in
-1.111.0. Enforce least privilege with dedicated Milvus RBAC users (no delete,
-drop or schema rights). Treat all collections of one Milvus user as one trust
-domain.** `[decision]`, based on a check against 1.111.0 with a local mock
-upstream; not `[live-tested]`.
-
-- `read` and `write` index permissions, and the RO alias below, must not be
-  relied on to keep a key from changing data. What a caller can really do is
-  bounded only by the privileges of the Milvus user.
-- Milvus RBAC behaviour is `[vendor, unverified]`.
-
-### Client contract
-
-`[decision]`; Milvus filter syntax and upsert semantics are
-`[vendor, unverified]`.
-
-- Use the passthrough `/milvus/{endpoint}` with the `POST` operations
-  `/v2/vectordb/entities/search`, `/get`, `/query`, `/upsert` and `/insert`.
-  `[source-verified 1.111.0]`
-  (`llms/milvus/vector_stores/transformation.py:86`)
-- `collectionName` is the **registered alias**. LiteLLM rewrites it to the
-  physical collection name.
-  (`proxy/pass_through_endpoints/llm_passthrough_endpoints.py:1063,1139`)
-  `[source-verified 1.111.0]`
-- Do not send `dbName` or partition fields.
-- **Delete = upsert with `deleted: true`.** No hard delete.
-- **Every search and query filters `deleted == false`** with the native `filter`
-  string.
-- `get` takes no filter, so it can return tombstones `[vendor, unverified]`
-  (Milvus behaviour; LiteLLM rewrites only `collectionName`,
-  `proxy/pass_through_endpoints/llm_passthrough_endpoints.py:1139-1140`
-  `[source-verified 1.111.0]`). Check `deleted` on the client.
-
-### Registration (admin only)
-
-`[decision]`; this procedure has not been tried.
-
-1. An admin creates the collection and its index directly in Milvus as `root`.
-2. The admin registers two aliases for it through `POST /v1/indexes`: one
-   read-write (RW) and one read-only (RO). Each registration names the physical
-   collection (`vector_store_index`) and the LiteLLM vector store
-   (`vector_store_name`).
-3. The admin grants the aliases through the key field
-   `allowed_vector_store_indexes`. **A reader must never receive the RW alias.**
-
-```json
-{"allowed_vector_store_indexes": [
-  {"index_name": "demo-index-ro", "index_permissions": ["read"]}
-]}
-```
-
-An indexer gets `demo-index-rw` with `["read", "write"]`. The field is read from
-key or team metadata (`proxy/vector_store_endpoints/utils.py:429`), and the key
-also needs access to the underlying vector store. `[source-verified 1.111.0]`
-
-### Soft delete is a client convention, not access control
-
-- LiteLLM neither checks nor enforces any search filter. **A key with `read` can
-  omit the filter and sees the tombstoned rows.** Do not treat soft delete as
-  removal of sensitive data. `[source-verified 1.111.0]`
-- In the native LiteLLM search, an OpenAI-style `filters` dict is **not
-  discarded and not translated**: it is sent to Milvus unchanged under the key
-  `filters` (`types/vector_stores.py:137`, `vector_stores/utils.py:109-116`,
-  `llms/milvus/vector_stores/transformation.py:193-198`). The passthrough does
-  not change it either. `[source-verified 1.111.0]` What Milvus does with
-  `filters` is `[vendor, unverified]`.
+**No vector-store backend is configured on `main`.** `[repo config]` The backend
+choice is open; nothing in this document describes a future backend, its schema,
+aliases or permissions. Native `/v1/memory` (section 4) is the only storage API
+documented here, and it is not a substitute for a vector index.
 
 ## 7. Not supported
 
 | Operation | Detail | Label |
 |---|---|---|
-| Hard delete of vectors by agents | Not part of the client contract. Use soft delete: a client convention, not access control (section 6). LiteLLM permissions do not enforce this; Milvus RBAC must. | `[decision]` |
-| Native Vector Store API as a Milvus backend | Create raises `NotImplementedError`. Native search takes text and embeds it server-side; it is no path for writing your own chunks and vectors. (`llms/milvus/vector_stores/transformation.py:283-291`) | `[source-verified 1.111.0]` |
-| OpenAI-style `filters` dict with Milvus | Sent unchanged as `filters`, never translated into a Milvus `filter` string (section 6). Do not use it; soft delete needs the native `filter` string. | `[source-verified 1.111.0]`; Milvus behaviour `[vendor, unverified]` |
 | Self-hosted OpenSearch with its security plugin | LiteLLM signs OpenSearch requests only with AWS SigV4 and does not accept an `api_key`. (`llms/opensearch/vector_stores/transformation.py:73-76`) | `[source-verified 1.111.0]` |
 | Memory compare-and-swap | No ETag or precondition. | `[source-verified 1.111.0]` |
 | `/v1/skills` update, versions, review | Not offered by this API. | `[source-verified 1.111.0]` |
@@ -444,41 +368,20 @@ also needs access to the underlying vector store. `[source-verified 1.111.0]`
 
 ## 8. Handoff: codesearch
 
-Recommendations derived from the labelled statements above. Nothing here is
-live-tested; the key recipe has not been tried.
+**No vector-store backend is configured on `main`** (section 6), so this document
+defines no storage contract for codesearch; the backend selection is open.
+Nothing here is live-tested.
 
-Key request (an admin provisions it):
+What still applies from the sections above:
 
-- `models`: the one embedding alias in use. Prefer `go-qwen3-embedding-8b` for
-  new collections `[decision]`.
-- `allowed_routes`: `["/v1/embeddings", "/milvus"]`
-- `metadata.allowed_vector_store_indexes`: only its own aliases. The indexer gets
-  the RW alias; readers get **only** the RO alias.
-- The index permission is **not a security boundary** (section 6). The Milvus
-  user behind the vector store needs no delete, drop or schema rights, and
-  everything that user can reach is one trust domain.
-
-Build now, against mocks: chunking, secret and PII filtering **before**
-embedding, an embeddings client (no `dimensions` for Qwen on `main`), a backend
-abstraction limited to search/get/query/upsert/insert, and soft delete without
-any hard-delete call.
-
-Contract (section 6): `collectionName` is the registered alias; delete is an
-upsert with `deleted: true`; every search and query filters `deleted == false`;
-`get` may return tombstones
-`[vendor, unverified]`, so drop them on the client.
-
-Wait for (`[PENDING]`): collection and alias names, schema, vector field name,
-compaction, endpoint availability. Send `annsField` explicitly in searches; do
-not depend on a default.
-
-Soft delete caveat: tombstoned rows stay readable to every key with `read`,
-because the `filter` is applied by your client only. Always send the native
-`filter` string (not `filters`). Do not index content that must be truly
-erasable.
-
-Never: admin or master key, `dbName`, partition fields, direct Milvus access
-from agent hosts.
+- Embeddings (section 2): chunk on the client, measure the dimension from a real
+  response, and filter secrets and PII **before** sending anything. On `main`,
+  send no `dimensions` to the Qwen alias.
+- A codesearch key lists exactly the routes it uses and never a wildcard.
+  `[decision]` There is no vector route to grant today, so a key for this purpose
+  cannot be provisioned yet.
+- Native `/v1/memory` (section 4) is not a vector index. Do not store chunks in it.
+- Never use an admin or master key for a codesearch client.
 
 ## 9. Handoff: autolearn
 
@@ -523,6 +426,3 @@ Rules:
 - `go-jev-1.14` translation of both request formats against the real upstream.
 - Rust route matching (`auth_route_matches_prefix`, wildcard).
 - Startup migration behaviour of the container image; presence of the tables.
-- Milvus RBAC restrictions, the two-alias registration, `filters`, `filter`
-  syntax and `upsert`.
-- All Milvus items marked `[PENDING]`.
