@@ -186,7 +186,7 @@ values, above all `LITELLM_SALT_KEY` and `POSTGRES_PASSWORD`.
 |---|---|
 |`LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, `POSTGRES_PASSWORD`|`generate-secrets.sh litellm`, or bootstrap with `--fresh`. **Existing installation: reuse, do not generate.**|
 |`UI_PASSWORD`|Bootstrap with `--fresh` only (the shell generator does not print it); otherwise enter manually|
-|`OPENCODE_GO_API_KEY`, `OPENROUTER_API_KEY`|Manual, issued by the provider|
+|`OPENCODE_GO_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`|Manual, issued by the provider|
 |`GENERIC_CLIENT_ID`, `GENERIC_CLIENT_SECRET`|Manual, from the OIDC provider|
 |`GENERIC_AUTHORIZATION_ENDPOINT`, `GENERIC_TOKEN_ENDPOINT`, `GENERIC_USERINFO_ENDPOINT`, `PROXY_BASE_URL`, `SEARXNG_API_BASE`, `UI_USERNAME`|Non-secret defaults created by the bootstrap|
 

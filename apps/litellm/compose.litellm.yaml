@@ -10,7 +10,7 @@ services:
     labels:
       traefik.enable: "true"
       # Recreate the proxy so the updated bind-mounted config is loaded.
-      io.driftware.litellm.config-revision: go-auxiliary-v3
+      io.driftware.litellm.config-revision: go-auxiliary-v4
       traefik.docker.network: traefik
       traefik.http.routers.litellm.rule: Host(`api.s3tupw1zard.dev`)
       traefik.http.routers.litellm.entrypoints: web
@@ -22,6 +22,7 @@ services:
       OPENCODE_GO_API_KEY: ${OPENCODE_GO_API_KEY:?required}
       OPENCODE_API_KEY: ${OPENCODE_GO_API_KEY:?required}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?required}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?required}
       DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD:?required}@postgres:5432/litellm
       PROXY_BASE_URL: ${PROXY_BASE_URL:?required}
       GENERIC_CLIENT_ID: ${GENERIC_CLIENT_ID:?required}

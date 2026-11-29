@@ -2,7 +2,7 @@
 
 Do not start alongside the existing LiteLLM on port 4000. Back up and migrate its database first; reuse its master key, salt and database password. Do not attach a PostgreSQL 15 data directory to PostgreSQL 16. Verify all model IDs and endpoints against live provider catalogs; this config is a candidate based on the prior design. Verify the guard rejects missing session headers and that actual upstream headers survive streaming/tool requests. Go models are only for personal coding-related traffic; general chat and research use chat-* models. Create separate virtual keys for clients.
 
-Infisical Production /litellm: LITELLM_MASTER_KEY, LITELLM_SALT_KEY, POSTGRES_PASSWORD, OPENCODE_GO_API_KEY, OPENROUTER_API_KEY. Never commit actual values.
+Infisical Production /litellm: LITELLM_MASTER_KEY, LITELLM_SALT_KEY, POSTGRES_PASSWORD, OPENCODE_GO_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY. Never commit actual values.
 
 The deployment is now registered in .doco-cd.main-devnode.yaml. Before merging the activation PR, ensure all required Infisical entries exist and the previous installation has been backed up and migrated or stopped. Doco-CD tracks main and will attempt deployment automatically after merge.
 
@@ -28,7 +28,13 @@ Required /litellm keys are exactly the entries in .doco-cd.main-devnode.yaml. In
 
 Existing Infisical values are preserved by provisioning. Set /litellm/SEARXNG_API_BASE to https://search.s3tupw1zard.dev manually if it still points to Docker DNS. Verify DNS, TLS and routing from the LiteLLM container.
 
+## Low-cost direct OpenAI models
+
+Create OPENAI_API_KEY in Infisical prod /litellm before merging this branch; use a restricted OpenAI project API key, not a LiteLLM master key or a ChatGPT subscription token. The existing provisioning script prompts for it; never commit the value. Both chat-gpt-6-luna and chat-gpt-5.6-luna use the native openai provider directly, not OpenRouter or OpenCode Go. GPT-6 Luna defaults to reasoning_effort none for tool calling via Chat Completions (Morphic); GPT-5.6 Luna uses the same low-cost default. Do not interpret this as a hard per-request budget or a restriction on client-supplied parameters. Standard short-context input/cached input/output prices per million tokens as of 2026-11-28: GPT-6 Luna $0.10/$0.01/$0.50; GPT-5.6 Luna $0.20/$0.02/$1.20. Long contexts and higher service tiers may cost more. No expensive fallback models are added. Add these aliases to existing restricted Morphic virtual keys explicitly if desired; do not grant go-* access. Test streaming and tool calling using a restricted key after deployment; account-level model access and the pinned LiteLLM runtime were not tested.
+
 The branch uses LiteLLM's native opencode_go provider with os.environ/OPENCODE_API_KEY. Compose now exposes that environment variable from the existing OPENCODE_GO_API_KEY secret; no new OpenCode secret is needed.
+
+References: https://developers.openai.com/api/docs/models/gpt-6-luna and https://developers.openai.com/api/docs/models/gpt-5.6-luna
 
 ## OpenCode Go: session affinity and cache verification
 
