@@ -116,7 +116,7 @@ services:
     cpus: 1.5
   rag-db:
     # Upstream LibreChat Compose pgvector image; separate from LiteLLM's database.
-    image: pgvector/pgvector:0.8.0-pg15-trixie
+    image: pgvector/pgvector:0.8.7-pg15-trixie@sha256:becac1db6f17dc1570335730f92a0c7670cf5b039722527c5850b8cae7670a3d
     restart: unless-stopped
     environment:
       POSTGRES_DB: librechat_rag
