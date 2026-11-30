@@ -1,12 +1,12 @@
 # LibreChat on devnode
 
-New independent stack; existing Morphic and LiteLLM DBs are untouched.
+Independent stack; its databases are separate from LiteLLM.
 Ingress: https://chat.s3tupw1zard.dev via existing Nginx wildcard and Traefik web entrypoint.
-LibreChat v0.8.9 pinned by digest; MongoDB and Meilisearch use upstream release tags (review and pin digests before rollout).
+Images are versioned and digest-pinned in Compose; review changes before rollout.
 No host ports, no public sign-up, no Docker socket. Mongo uses a dedicated readWrite user; root credentials are only in Mongo.
 Pocket ID is the only login method; social registration provisions accounts from authorized IdP users.
 
-## Before merging (main deploys automatically)
+## Setup and configuration (main deploys automatically)
 
 1. In Infisical project 249698ea-20b9-43f5-9066-95a0af265dac, prod, create /librechat and the keys in .env.example. Grant the existing Doco-CD machine identity read access. Do not commit values.
 2. Generate independent URL-safe hex values in a private terminal:
@@ -38,7 +38,7 @@ Pocket ID is the only login method; social registration provisions accounts from
    - embedding-text-embedding-3-small
    If new aliases cannot be selected before rollout, create a restricted key using already-deployed chat aliases, then extend its allowlist after LiteLLM reconciles. Never use an unrestricted temporary key. Free-only users should get a separate key with only auto-free and its four dependencies (no paid or image models).
 5. Existing /litellm/OPENROUTER_API_KEY is reused, no new LiteLLM secrets. Verify account credits and free-model limits. Review OpenRouter provider privacy/data policies before sending sensitive content.
-6. Verify DNS, TLS, Nginx wildcard, and the existing traefik Docker network. Confirm image digests and dependency health checks on staging; Mongo/Meili tags are intentionally matching upstream v0.8.9 Compose, not yet digest-pinned. Back up persistent volumes.
+6. Verify DNS, TLS, Nginx wildcard, and the existing traefik Docker network. Confirm image digests and dependency health checks on staging; MongoDB stays within major 8; review its minor updates before rollout. Back up persistent volumes.
 7. Check LiteLLM Auto Router availability in Admin UI (Complexity, not Capability/Fuse). auto-free uses local heuristics only; auto uses deployed Jev 1.14 with heuristic fallback, not Go. Both reclassify new user turns; no paid fallback for free. If the installed license/slot limits reject a router, do not merge until resolved. Existing DB-managed aliases must not conflict with these file-managed names.
 
 ## Validation before activation
@@ -54,16 +54,16 @@ References:
 - https://docs.litellm.ai/docs/decisions/providers
 - https://openrouter.ai/collections/free-models/
 
-## Additional features (same draft)
+## Configured features
 
 - RAG v0.9.1 lite + independent pgvector DB. The release includes owner-scoped document reads/deletes; JWT authentication shares LibreChat's existing JWT_SECRET. No published port; isolated DB and client networks. Embeddings use the new non-Go LiteLLM alias embedding-text-embedding-3-small (OpenRouter OpenAI text-embedding-3-small, 1536 dimensions). This costs money; add the alias to the existing restricted virtual key after it exists. The database is not the LiteLLM vector-store backend. Do not change embedding dimensions/model without rebuilding the index. Files are sent to the configured embedding provider: review privacy policy, never upload sensitive material without deciding that external processing is acceptable. RAG memory limits are initial caps, not measured requirements. Verify with representative file sizes; raise limits only if necessary.
 - Admin Panel at https://chat-admin.s3tupw1zard.dev, OIDC only, secure cookies. Add Pocket ID redirect https://chat.s3tupw1zard.dev/api/admin/oauth/openid/callback. First authorized user is admin in a fresh single-tenant instance; restrict Pocket ID access before first sign-in. Prefer NetBird-only ingress for admin if possible; verify unauthorized and non-admin requests fail. Panel has no host port.
 - Memory: opt-out available, 2000 stored tokens, 4000 recent input tokens, automatic extraction via free-nemotron-lightning. No paid model fallback; free rate limits can affect extraction.
 - Schedules: one LibreChat process, one concurrent run, at most five schedules per user, one-hour minimum cadence, auto-disable after three failures. No unattended MCP authorization is enabled. Without Redis streams, scheduled agents requiring interactive approval or Ask User cannot run; leave those off. Do not scale replicas without reviewing shared Redis and checkpointer requirements. API budget still applies.
 - Native web search: existing SearXNG via the Traefik shared Docker network; exact SSRF exception only for searxng:8080. Keenable public/keyless page fetch is an EXTERNAL service; only use with public web URLs, review its terms and availability. No external reranker or paid search API. It is not Crawl4AI or fully self-hosted; swap to a supported self-hosted Firecrawl endpoint if required. Never send private URLs to it.
-- Existing Crawl4AI MCP for direct crawling via /mcp/sse on the already-created morphic-crawler network, reusing /crawl4ai/CRAWL4AI_API_TOKEN from Infisical. No duplicate secret to create. Verify bearer auth on both SSE and message endpoints and private-network/SSRF rejection with synthetic tests before granting tool access. Do not add filesystem, shell, Docker, or privileged MCP servers. Disable this MCP if the pinned crawler does not pass these tests. No external MCP credentials are provisioned. Artifacts, agents, projects, skills and subagents use the native LibreChat implementation; verify UI availability and chosen models' tool support. Public artifact bundler/CDN remains upstream default.
-- Add two values in prod /librechat: RAG_POSTGRES_PASSWORD and ADMIN_PANEL_SESSION_SECRET, independently generated with openssl rand -hex 32. Existing twelve values stay unchanged. Doco-CD also needs read access to the existing crawler token.
-- New images use upstream release tags confirmed in their publish workflows; verify manifests, resolve digests and scan before merge. Run docker compose config --quiet with synthetic values; test indexing/retrieval, cross-user isolation, RAG auth, memory opt-out, schedule limits and restart persistence, SearXNG results, Keenable extraction, MCP discovery/auth, OIDC callback, and admin role enforcement. No runtime tests have been executed.
+- Existing Crawl4AI MCP for direct crawling via /mcp/sse on the shared `crawl4ai` network created by Crawl4AI Compose, reusing /crawl4ai/CRAWL4AI_API_TOKEN from Infisical. No duplicate secret to create. Verify bearer auth on both SSE and message endpoints and private-network/SSRF rejection with synthetic tests before granting tool access. Do not add filesystem, shell, Docker, or privileged MCP servers. Disable this MCP if the pinned crawler does not pass these tests. No external MCP credentials are provisioned. Artifacts, agents, projects, skills and subagents use the native LibreChat implementation; verify UI availability and chosen models' tool support. Public artifact bundler/CDN remains upstream default.
+- Required additional values in prod /librechat: RAG_POSTGRES_PASSWORD and ADMIN_PANEL_SESSION_SECRET, independently generated with openssl rand -hex 32. Keep existing secrets unchanged. Doco-CD also needs read access to the existing crawler token.
+- Review pinned image manifests and scan before updates. Run docker compose config --quiet with synthetic values; test indexing/retrieval, cross-user isolation, RAG auth, memory opt-out, schedule limits and restart persistence, SearXNG results, Keenable extraction, MCP discovery/auth, OIDC callback, and admin role enforcement. No runtime tests have been executed.
 
 ## Code Interpreter: separate activation gate
 
@@ -76,8 +76,8 @@ References:
 - https://www.librechat.ai/docs/configuration/tools/code_interpreter
 - https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/web_search
 
-## Model selection and router rename
+## Model selection
 
-The existing paid complexity router is now `auto`; `auto-free` remains unchanged. Update the dedicated LibreChat virtual key: replace `auto-paid` with `auto` and add only `go-deepseek-v4.1-flash` and `go-glm-5.3-flash`; keep the existing paid title alias `chat-glm-5.3-flash`. Check other keys, teams, aliases, saved agent presets, existing conversations and DB-managed models for stale `auto-paid` references. Do not add an unrestricted wildcard or a compatibility alias. Both Go models are explicitly selected for coding/agent work only; ordinary chat, title generation and the routers do not use Go. OpenCode Go is designed for coding agents; do not use its allowance for unrelated general chat. The custom endpoint supplies its own User-Agent and LibreChat's conversation ID as `X-LiteLLM-Session-Id`. The existing gateway guard is unchanged; verify first-turn IDs are real, distinct across conversations, and stable across subsequent messages, with tool continuations and streaming. If the client supplies `new`, a missing ID or a generic/shared ID, do not consider Go integration ready; fix client-side conversation ID resolution rather than bypassing the guard. Verify paid title generation works even when free providers are rate limited. No paid provider can guarantee availability; credits and key budget must remain sufficient. Existing memory continues to use the free model. No new Infisical secrets are required.
+The paid complexity router is `auto`; the free router is `auto-free`. The dedicated virtual key includes only the documented aliases, including the two Go coding models and the paid title model `chat-glm-5.3-flash`. Do not add an unrestricted wildcard. Both Go models are explicitly selected for coding/agent work only; ordinary chat, title generation and the routers do not use Go. OpenCode Go is designed for coding agents; do not use its allowance for unrelated general chat. The custom endpoint supplies its own User-Agent and LibreChat's conversation ID as `X-LiteLLM-Session-Id`. The existing gateway guard is unchanged; verify first-turn IDs are real, distinct across conversations, and stable across subsequent messages, with tool continuations and streaming. If the client supplies `new`, a missing ID or a generic/shared ID, do not consider Go integration ready; fix client-side conversation ID resolution rather than bypassing the guard. Verify paid title generation works even when free providers are rate limited. No paid provider can guarantee availability; credits and key budget must remain sufficient. Automatic memory uses the free model.
 
 See https://opencode.ai/docs/console/go/ and https://openrouter.ai/z-ai/glm-5.3-flash.

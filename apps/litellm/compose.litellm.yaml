@@ -11,7 +11,7 @@ services:
     labels:
       traefik.enable: "true"
       # Recreate the proxy so the updated bind-mounted config is loaded.
-      io.driftware.litellm.config-revision: librechat-go-auto-logging-v3
+      io.driftware.litellm.config-revision: spend-prompt-logging-v4
       traefik.docker.network: traefik
       traefik.http.routers.litellm.rule: Host(`api.s3tupw1zard.dev`)
       traefik.http.routers.litellm.entrypoints: web

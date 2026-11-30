@@ -54,11 +54,11 @@ services:
     networks:
       - default
       - traefik
-      - morphic-crawler
+      - crawl4ai
       - rag-client
     labels:
       # Recreate on bind-mounted YAML changes.
-      io.driftware.librechat.config-revision: go-auto-title-v1
+      io.driftware.librechat.config-revision: crawl4ai-network-v2
       traefik.enable: "true"
       traefik.docker.network: traefik
       traefik.http.routers.librechat.rule: Host(`chat.s3tupw1zard.dev`)
@@ -178,8 +178,9 @@ volumes:
 networks:
   traefik:
     external: true
-  morphic-crawler:
+  crawl4ai:
     external: true
+    name: crawl4ai
   rag-client:
     internal: true
   rag-db:

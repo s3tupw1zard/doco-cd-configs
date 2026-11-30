@@ -420,9 +420,7 @@ Rules:
 - Embedding dimensions, `zdr` flags and upstream handling of `dimensions`.
 - Whether `max_input_tokens` is enforced.
 - Whether request content is retained in spend logs
-  (`store_prompts_in_spend_logs: true` and `turn_off_message_logging: true` are
-  both set `[repo config]`); their combined effect on these endpoints was not
-  checked.
+  (historical settings at the time of contract review); their combined effect on these endpoints was not checked. Current diagnostics use global `store_prompts_in_spend_logs: true` and `turn_off_message_logging: false`; explicit key metadata may override storage.
 - `go-jev-1.14` translation of both request formats against the real upstream.
 - Rust route matching (`auth_route_matches_prefix`, wildcard).
 - Startup migration behaviour of the container image; presence of the tables.

@@ -248,8 +248,9 @@ general_settings:
   forward_client_headers_to_llm_api: false
   disable_env_credential_login: true
   store_model_in_db: true
-  # ZDR: no prompt or embedding input content in the spend database.
-  store_prompts_in_spend_logs: false
+  # Temporary operator diagnostics: persist prompt/response content in spend logs.
+  # This is not zero data retention; restore false after diagnostics.
+  store_prompts_in_spend_logs: true
   # The host is publicly routed: require a key for the skill marketplace and
   # keep the unauthenticated /public/skill_hub list empty.
   claude_code_marketplace_auth_required: true
