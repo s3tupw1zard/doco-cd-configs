@@ -7,6 +7,7 @@ services:
     networks:
       - default
       - traefik
+      - vector_api
     labels:
       traefik.enable: "true"
       # Recreate the proxy so the updated bind-mounted config is loaded.
@@ -64,9 +65,75 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+  pgvector:
+    container_name: litellm-pgvector-db
+    image: pgvector/pgvector:0.8.7-pg16-trixie@sha256:9cf8b511f0e9a2c209b61430fc139f1ab9c75edbb31fb1751db6617b246a897a
+    restart: unless-stopped
+    networks:
+      - vector_db
+    environment:
+      POSTGRES_DB: vectors
+      POSTGRES_USER: vector_admin
+      POSTGRES_PASSWORD: ${PGVECTOR_ADMIN_PASSWORD:?required}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      PGVECTOR_DB_PASSWORD: ${PGVECTOR_DB_PASSWORD:?required}
+    volumes:
+      - pgvector:/var/lib/postgresql/data
+      - ./pgvector/init-db.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$PGVECTOR_DB_PASSWORD\" psql -h 127.0.0.1 -U vector_app -d vectors -Atqc \"SELECT extname FROM pg_extension WHERE extname = 'vector'\" | grep -qx vector"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+  pgvector-api:
+    container_name: litellm-pgvector-api
+    # Official LiteLLM connector; source pinned because upstream publishes no image release.
+    build:
+      context: https://github.com/BerriAI/litellm-pgvector.git#5bd8f3ab1fa9129e758a2c4b17ba1c6f3047ba24
+    image: local/litellm-pgvector:5bd8f3ab
+    pull_policy: build
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - vector_api
+      - vector_db
+    environment:
+      DATABASE_URL: postgresql://vector_app:${PGVECTOR_DB_PASSWORD:?required}@pgvector:5432/vectors?schema=public
+      SERVER_API_KEY: ${PGVECTOR_SERVER_API_KEY:?required}
+      EMBEDDING__MODEL: openai/go-text-embedding-3-small
+      EMBEDDING__BASE_URL: http://litellm:4000/v1
+      EMBEDDING__API_KEY: ${PGVECTOR_EMBEDDING_API_KEY:?required}
+      EMBEDDING__DIMENSIONS: "1536"
+      HOST: 0.0.0.0
+      PORT: "8000"
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      LITELLM_TELEMETRY: "False"
+      DO_NOT_TRACK: "True"
+    # Do not accept data loss on later schema changes.
+    command: ["sh", "-ec", "prisma db push --skip-generate && exec uvicorn main:app --host 0.0.0.0 --port 8000"]
+    depends_on:
+      pgvector:
+        condition: service_healthy
+      litellm:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
 volumes:
   postgres:
+  pgvector:
 
 networks:
   traefik:
     external: true
+  vector_api:
+    internal: true
+  vector_db:
+    internal: true
