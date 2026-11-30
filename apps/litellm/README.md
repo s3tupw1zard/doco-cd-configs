@@ -590,3 +590,7 @@ References:
 - https://github.com/BerriAI/litellm-pgvector/tree/5bd8f3ab1fa9129e758a2c4b17ba1c6f3047ba24
 - https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/llms/pg_vector/vector_stores/transformation.py
 - https://hub.docker.com/r/pgvector/pgvector/tags
+
+## Temporary message logging
+
+`litellm_settings.turn_off_message_logging` is temporarily false for the operator's diagnostics. This permits message content in applicable logging paths; it does not by itself enable every log sink. `general_settings.store_prompts_in_spend_logs` remains false, and no new callbacks or external logging service are added. Treat container logs, debug output and any existing logging integrations as sensitive, limit access and retention, do not log credentials, and restore `turn_off_message_logging: true` plus a Compose revision bump after diagnostics. Review any DB/UI overrides and verify the effective setting after deployment. The caller redaction-opt-out guard remains unchanged. The paid router alias changes from `auto-paid` to `auto`; migrate restricted key/team allowlists and saved client presets (no compatibility alias).

@@ -60,8 +60,4 @@ No vector-store backend is configured for LiteLLM. LiteLLM's native
 PostgreSQL-backed memory API remains available without any additional stack.
 
 
-LibreChat is registered in the main devnode target. See [its setup and pre-merge checklist](apps/librechat/README.md). Its LiteLLM key must not permit OpenCode Go models or model administration.
-
-### Retiring Morphic
-
-After this archive change is deployed, verify whether the old Compose project `morphic` is still running (`docker compose -p morphic ps -a`). If necessary, stop it with `docker compose -p morphic stop` or remove its containers using `docker compose -p morphic down` with the archived Compose file and existing environment. Never add `-v`, delete Infisical secrets, or remove the external `morphic-crawler` network: LibreChat and Crawl4AI still use that network. Back up the database and volumes before any future data disposal. Review and disable only the old Morphic ingress/OIDC client if no longer needed.
+LibreChat is registered in the main devnode target. See [its setup and pre-merge checklist](apps/librechat/README.md). Its dedicated LiteLLM key may permit only the two explicitly configured Go coding models in addition to the documented chat, image and auxiliary aliases; never grant model administration or an unrestricted wildcard.
