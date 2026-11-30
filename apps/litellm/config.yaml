@@ -228,6 +228,15 @@ model_list:
     model_info:
       mode: chat
 
+  # Dedicated general-use embedding model for LibreChat RAG (not OpenCode Go).
+  - model_name: embedding-text-embedding-3-small
+    litellm_params:
+      model: openrouter/openai/text-embedding-3-small
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: embedding
+      max_input_tokens: 8192
+
 search_tools:
   - search_tool_name: searxng-search
     litellm_params:

@@ -13,6 +13,10 @@ services:
       LIBRECHAT_TEMP_CREDENTIALS_PATH: /app/data/.env.temp
       MONGO_URI: mongodb://librechat:${MONGO_APP_PASSWORD:?required}@mongodb:27017/LibreChat?authSource=LibreChat
       SEARCH: "true"
+      RAG_API_URL: http://rag-api:8000
+      ADMIN_PANEL_URL: https://chat-admin.s3tupw1zard.dev
+      SCHEDULES_SINGLE_PROCESS: "true"
+      CRAWL4AI_API_TOKEN: ${CRAWL4AI_API_TOKEN:?required}
       MEILI_HOST: http://meilisearch:7700
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?required}
       CREDS_KEY: ${CREDS_KEY:?required}
@@ -39,7 +43,7 @@ services:
       - ./librechat.yaml:/app/librechat.yaml:ro
       - images:/app/client/public/images
       - uploads:/app/uploads
-      - logs:/app/logs
+      - logs:/app/api/logs
       - skills:/app/skill
       - data:/app/data
     depends_on:
@@ -50,6 +54,8 @@ services:
     networks:
       - default
       - traefik
+      - morphic-crawler
+      - rag-client
     labels:
       traefik.enable: "true"
       traefik.docker.network: traefik
@@ -57,6 +63,76 @@ services:
       traefik.http.routers.librechat.entrypoints: web
       traefik.http.routers.librechat.service: librechat
       traefik.http.services.librechat.loadbalancer.server.port: "3080"
+  admin-panel:
+    image: ghcr.io/librechat-ai/librechat-admin-panel:1.1.0
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      SESSION_SECRET: ${ADMIN_PANEL_SESSION_SECRET:?required}
+      API_SERVER_URL: http://librechat:3080
+      VITE_API_BASE_URL: https://chat.s3tupw1zard.dev
+      SESSION_COOKIE_SECURE: "true"
+      ADMIN_SSO_ONLY: "true"
+    depends_on:
+      - librechat
+    networks:
+      - default
+      - traefik
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik
+      traefik.http.routers.librechat-admin.rule: Host(`chat-admin.s3tupw1zard.dev`)
+      traefik.http.routers.librechat-admin.entrypoints: web
+      traefik.http.routers.librechat-admin.service: librechat-admin
+      traefik.http.services.librechat-admin.loadbalancer.server.port: "3000"
+    mem_limit: 384m
+    cpus: 0.5
+  rag-api:
+    image: ghcr.io/librechat-ai/librechat-rag-api-dev-lite:v0.9.1
+    restart: unless-stopped
+    environment:
+      RAG_PORT: "8000"
+      DB_HOST: rag-db
+      POSTGRES_DB: librechat_rag
+      POSTGRES_USER: librechat_rag
+      POSTGRES_PASSWORD: ${RAG_POSTGRES_PASSWORD:?required}
+      JWT_SECRET: ${JWT_SECRET:?required}
+      RAG_OPENAI_API_KEY: ${LITELLM_API_KEY:?required}
+      RAG_OPENAI_BASEURL: https://api.s3tupw1zard.dev/v1
+      EMBEDDINGS_PROVIDER: openai
+      EMBEDDINGS_MODEL: embedding-text-embedding-3-small
+      RAG_CHECK_EMBEDDING_CTX_LENGTH: "false"
+      RAG_USE_FULL_CONTEXT: "false"
+      DEBUG_RAG_API: "false"
+      PARALLEL_EXECUTION: "2"
+    depends_on:
+      rag-db:
+        condition: service_healthy
+    networks:
+      - rag-client
+      - rag-db
+      - rag-egress
+    mem_limit: 1536m
+    cpus: 1.5
+  rag-db:
+    # Upstream LibreChat Compose pgvector image; separate from LiteLLM's database.
+    image: pgvector/pgvector:0.8.0-pg15-trixie
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: librechat_rag
+      POSTGRES_USER: librechat_rag
+      POSTGRES_PASSWORD: ${RAG_POSTGRES_PASSWORD:?required}
+    volumes:
+      - rag-db:/var/lib/postgresql/data
+    networks:
+      - rag-db
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "librechat_rag", "-d", "librechat_rag"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 768m
+    cpus: 1.0
   mongodb:
     image: mongo:8.0.20
     restart: unless-stopped
@@ -89,6 +165,7 @@ services:
       timeout: 5s
       retries: 10
 volumes:
+  rag-db:
   mongodb:
   meilisearch:
   images:
@@ -99,3 +176,10 @@ volumes:
 networks:
   traefik:
     external: true
+  morphic-crawler:
+    external: true
+  rag-client:
+    internal: true
+  rag-db:
+    internal: true
+  rag-egress:

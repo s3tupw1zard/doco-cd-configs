@@ -1,5 +1,48 @@
 version: 1.3.19
 cache: true
+interface:
+  # Native features; no local execution service until the KVM safety gate passes.
+  runCode: false
+  schedules:
+    use: true
+    create: true
+    maxPerUser: 5
+    minIntervalMinutes: 60
+    admissionConcurrency: 1
+    fireConcurrency: 1
+    autoDisableAfterFailures: 3
+  mcpServers:
+    use: true
+    create: false
+    share: false
+    public: false
+memory:
+  disabled: false
+  personalize: true
+  tokenLimit: 2000
+  maxInputTokens: 4000
+  agent:
+    enabled: true
+    provider: LiteLLM
+    model: free-nemotron-lightning
+webSearch:
+  searchProvider: searxng
+  searxngInstanceUrl: http://searxng:8080
+  # Public keyless fetch service; not a locally hosted scraper.
+  scraperProvider: keenable
+  rerankerType: none
+  allowedAddresses:
+    - searxng:8080
+mcpSettings:
+  allowedAddresses:
+    - crawl4ai:11235
+mcpServers:
+  crawl4ai:
+    type: sse
+    url: http://crawl4ai:11235/mcp/sse
+    headers:
+      Authorization: "Bearer ${CRAWL4AI_API_TOKEN}"
+    serverInstructions: true
 endpoints:
   custom:
     - name: LiteLLM
