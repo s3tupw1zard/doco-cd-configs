@@ -20,6 +20,13 @@ Current operational instructions belong in the root and application READMEs. Thi
 - Enable temporary global prompt/response storage in LiteLLM spend logs, with message logging already enabled. No new external log sink. Recreate proxy to load the change.
 - Move historical cache research and measured baselines out of the LiteLLM README: [2026-11-28 evidence](docs/backlog/litellm-cache-2026-11-28.md).
 
+## Incident: Meilisearch incompatible database (2026-11-30)
+
+- Doco-CD deploy failed because Meilisearch v1.59.0 cannot open the persisted v1.35.1 database. Restore v1.35.1, preserving the existing volume and master key. The network creation race appeared on an earlier attempt, but subsequent attempts failed on Meilisearch health.
+- Renovate may pin/refresh the digest of v1.35.1, but must not propose other engine versions. This intentionally blocks even patch releases: verify database compatibility and plan migration before updating the restriction. Review security fixes promptly; do not treat the pin as a permanent security policy.
+- [ ] Verify restored service health, LibreChat HTTP availability and existing chat history/search. If needed, back up Meilisearch data before any further recovery. Do not delete the MongoDB or Meilisearch volumes.
+- [ ] Plan Meilisearch upgrade with an authenticated dump from the old engine, fresh target volume, tested import and rollback. See https://specs.meilisearch.dev/specifications/text/0105-dumps-api.html. Do not enable unattended in-place migration merely to bypass the version check.
+
 ## Open operator tasks
 
 - [ ] Confirm old Morphic containers are stopped. Preserve volumes and Infisical secrets; do not run down -v. See [archived Morphic configuration](archive/morphic/).
