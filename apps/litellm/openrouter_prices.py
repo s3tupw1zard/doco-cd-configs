@@ -36,6 +36,7 @@ def configured_models(config):
         for entry in config.get("model_list", [])
         if isinstance(model := entry.get("litellm_params", {}).get("model"), str)
         and model.startswith("openrouter/")
+        and entry.get("model_info", {}).get("mode", "chat") == "chat"
     }
 
 

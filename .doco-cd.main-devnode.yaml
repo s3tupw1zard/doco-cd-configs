@@ -83,3 +83,23 @@ external_secrets:
   BETTER_AUTH_URL: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/morphic/BETTER_AUTH_URL
   OIDC_ISSUER: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/morphic/OIDC_ISSUER
   CRAWL4AI_API_KEY: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/crawl4ai/CRAWL4AI_API_TOKEN
+---
+name: librechat
+working_dir: apps/librechat
+compose_files:
+  - compose.librechat.yaml
+remove_orphans: false
+force_image_pull: false
+external_secrets:
+  LITELLM_API_KEY: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/librechat/LITELLM_API_KEY
+  CREDS_KEY: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/librechat/CREDS_KEY
+  CREDS_IV: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/librechat/CREDS_IV
+  JWT_SECRET: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/librechat/JWT_SECRET
+  JWT_REFRESH_SECRET: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/librechat/JWT_REFRESH_SECRET
+  MEILI_MASTER_KEY: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/librechat/MEILI_MASTER_KEY
+  MONGO_ROOT_PASSWORD: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/librechat/MONGO_ROOT_PASSWORD
+  MONGO_APP_PASSWORD: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/librechat/MONGO_APP_PASSWORD
+  OPENID_CLIENT_ID: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/librechat/OPENID_CLIENT_ID
+  OPENID_CLIENT_SECRET: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/librechat/OPENID_CLIENT_SECRET
+  OPENID_ISSUER: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/librechat/OPENID_ISSUER
+  OPENID_SESSION_SECRET: 249698ea-20b9-43f5-9066-95a0af265dac:prod:/librechat/OPENID_SESSION_SECRET

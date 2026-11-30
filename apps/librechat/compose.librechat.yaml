@@ -1,0 +1,101 @@
+services:
+  librechat:
+    container_name: librechat
+    image: ghcr.io/librechat-ai/librechat:v0.8.9@sha256:51550d041e298f0740d98743a3ffdeac9be4cf6dcb1bcd938e6db8779c420fc4
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3080"
+      NODE_ENV: production
+      DOMAIN_CLIENT: https://chat.s3tupw1zard.dev
+      DOMAIN_SERVER: https://chat.s3tupw1zard.dev
+      CONFIG_PATH: /app/librechat.yaml
+      LIBRECHAT_TEMP_CREDENTIALS_PATH: /app/data/.env.temp
+      MONGO_URI: mongodb://librechat:${MONGO_APP_PASSWORD:?required}@mongodb:27017/LibreChat?authSource=LibreChat
+      SEARCH: "true"
+      MEILI_HOST: http://meilisearch:7700
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?required}
+      CREDS_KEY: ${CREDS_KEY:?required}
+      CREDS_IV: ${CREDS_IV:?required}
+      JWT_SECRET: ${JWT_SECRET:?required}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?required}
+      LITELLM_API_KEY: ${LITELLM_API_KEY:?required}
+      ALLOW_EMAIL_LOGIN: "false"
+      ALLOW_REGISTRATION: "false"
+      ALLOW_SOCIAL_LOGIN: "true"
+      ALLOW_SOCIAL_REGISTRATION: "true"
+      ALLOW_SHARED_LINKS: "false"
+      OPENID_CLIENT_ID: ${OPENID_CLIENT_ID:?required}
+      OPENID_CLIENT_SECRET: ${OPENID_CLIENT_SECRET:?required}
+      OPENID_ISSUER: ${OPENID_ISSUER:?required}
+      OPENID_SESSION_SECRET: ${OPENID_SESSION_SECRET:?required}
+      OPENID_SCOPE: "openid profile email"
+      OPENID_BUTTON_LABEL: Pocket ID
+      OPENID_CALLBACK_URL: /oauth/openid/callback
+      IMAGE_GEN_OAI_API_KEY: ${LITELLM_API_KEY:?required}
+      IMAGE_GEN_OAI_BASEURL: https://api.s3tupw1zard.dev/v1
+      IMAGE_GEN_OAI_MODEL: image-flux-3-klein
+    volumes:
+      - ./librechat.yaml:/app/librechat.yaml:ro
+      - images:/app/client/public/images
+      - uploads:/app/uploads
+      - logs:/app/logs
+      - skills:/app/skill
+      - data:/app/data
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
+    networks:
+      - default
+      - traefik
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik
+      traefik.http.routers.librechat.rule: Host(`chat.s3tupw1zard.dev`)
+      traefik.http.routers.librechat.entrypoints: web
+      traefik.http.routers.librechat.service: librechat
+      traefik.http.services.librechat.loadbalancer.server.port: "3080"
+  mongodb:
+    image: mongo:8.0.20
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?required}
+      MONGO_INITDB_DATABASE: LibreChat
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?required}
+    volumes:
+      - mongodb:/data/db
+      - ./mongo-init.js:/docker-entrypoint-initdb.d/10-librechat.js:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --host 127.0.0.1 --username librechat --password \"$$MONGO_APP_PASSWORD\" --authenticationDatabase LibreChat --eval 'db.runCommand({ping:1}).ok' LibreChat | grep -qx 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+  meilisearch:
+    image: getmeili/meilisearch:v1.35.1
+    restart: unless-stopped
+    environment:
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?required}
+    volumes:
+      - meilisearch:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:7700/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+volumes:
+  mongodb:
+  meilisearch:
+  images:
+  uploads:
+  logs:
+  skills:
+  data:
+networks:
+  traefik:
+    external: true

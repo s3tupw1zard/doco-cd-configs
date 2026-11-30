@@ -1,0 +1,28 @@
+version: 1.3.19
+cache: true
+endpoints:
+  custom:
+    - name: LiteLLM
+      apiKey: "${LITELLM_API_KEY}"
+      baseURL: https://api.s3tupw1zard.dev/v1
+      models:
+        default:
+          - auto-free
+          - auto-paid
+          - free-nemotron-lightning
+          - free-ernie-5.5-flash
+          - free-nemotron-super-vl
+          - free-nemotron-ultra
+          - chat-glm-5.3-flash
+          - chat-glm-5.3
+          - chat-deepseek-v4.1-flash
+          - chat-deepseek-v4.1-flash-1017
+          - chat-mimo-v2.6-flash
+          - chat-mimo-v2.6-flash-mopd
+          - chat-gpt-6-luna
+          - chat-gpt-5.6-luna
+        fetch: false
+      titleConvo: true
+      titleModel: free-nemotron-lightning
+      summarize: false
+      modelDisplayLabel: LiteLLM

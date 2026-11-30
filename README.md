@@ -5,7 +5,7 @@
 Active targets: `main-devnode` (applications and updater) and `updater-devnode` (main controller only). Previous targets and retired apps are preserved in `archive/`. Archiving repository files does not stop containers; review existing deployments before switching targets. Never run down -v to migrate.
 
 ### Infisical
-Create folders in the new Production environment: /searxng, /crawl4ai, /litellm, /morphic and /doco-cd. The new project UUID is 249698ea-20b9-43f5-9066-95a0af265dac; the environment slug is prod. Grant the Doco-CD machine identity read access only to the needed folders. Bootstrap Doco-CD manually using apps/doco-cd/compose.main-devnode.yaml and SECRET_PROVIDER_SITE_URL, SECRET_PROVIDER_CLIENT_ID, SECRET_PROVIDER_CLIENT_SECRET from the new identity. Do not commit the bootstrap environment. Verify container DNS can resolve the Infisical host.
+Create folders in the new Production environment: /searxng, /crawl4ai, /litellm, /morphic, /librechat and /doco-cd. The new project UUID is 249698ea-20b9-43f5-9066-95a0af265dac; the environment slug is prod. Grant the Doco-CD machine identity read access only to the needed folders. Bootstrap Doco-CD manually using apps/doco-cd/compose.main-devnode.yaml and SECRET_PROVIDER_SITE_URL, SECRET_PROVIDER_CLIENT_ID, SECRET_PROVIDER_CLIENT_SECRET from the new identity. Do not commit the bootstrap environment. Verify container DNS can resolve the Infisical host.
 
 Generate once per new app, in a private terminal, and paste the output into the matching Infisical folder:
 
@@ -59,3 +59,6 @@ Docker service DNS names are fixed inside each Compose project (postgres, valkey
 
 No vector-store backend is configured for LiteLLM. LiteLLM's native
 PostgreSQL-backed memory API remains available without any additional stack.
+
+
+LibreChat is registered in the main devnode target. See [its setup and pre-merge checklist](apps/librechat/README.md). Its LiteLLM key must not permit OpenCode Go models or model administration.
