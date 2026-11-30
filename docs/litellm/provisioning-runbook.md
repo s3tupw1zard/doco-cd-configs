@@ -3,6 +3,8 @@
 Operator runbook for the LiteLLM 1.111.0 proxy behind Doco-CD and the identities
 used by Autolearn, review/decision callers and the skill auto-approver.
 
+**Historical provisioning runbook:** the ZDR-oriented instructions below describe the earlier configuration and restricted auxiliary keys. Current global diagnostic settings enable prompt storage and message logging; see [LiteLLM README](../../apps/litellm/README.md#temporary-message-logging). Keep explicit false on auxiliary keys unless deliberately changed. Do not execute the old global-off instructions as current deployment policy.
+
 **Nothing in this runbook has been run against a live system.** All values are
 placeholders. Never commit real values.
 
