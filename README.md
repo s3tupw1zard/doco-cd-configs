@@ -61,3 +61,5 @@ LiteLLM's PGVector connector and LibreChat's RAG database are separate persisten
 
 
 LibreChat is registered in the main devnode target. See [its setup and validation checklist](apps/librechat/README.md). Its dedicated LiteLLM key may permit only the two explicitly configured Go coding models in addition to the documented chat, image and auxiliary aliases; never grant model administration or an unrestricted wildcard.
+
+LiteLLM Lens shares the LiteLLM stack and has a dedicated ClickHouse volume. Before activating it, provision the five new /litellm entries and the budget-limited OpenRouter analysis key, verify private ingress for lens.s3tupw1zard.dev, and follow the [Lens setup and validation checklist](apps/litellm/README.md#lens-agent-tracing-and-investigations).

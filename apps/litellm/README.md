@@ -469,3 +469,108 @@ References:
 ## Temporary message logging
 
 `litellm_settings.turn_off_message_logging` is temporarily false for the operator's diagnostics. This permits message content in applicable logging paths; it does not by itself enable every log sink. `general_settings.store_prompts_in_spend_logs` is also temporarily true: new eligible spend records can contain prompts and responses, including tool messages and arguments where captured. No new callbacks or external logging service are added. Treat container logs, debug output and any existing logging integrations as sensitive, limit access and retention, do not log credentials, and restore `turn_off_message_logging: true` and `store_prompts_in_spend_logs: false` plus a Compose revision bump after diagnostics. Disabling storage does not delete existing records. Review DB/UI overrides and key metadata; `metadata.store_prompts_in_spend_logs: false` on an existing OpenChamber key can override the global true. Enable it only on the intended diagnostic key if necessary; retain explicit false on restricted auxiliary keys. Verify with a synthetic OpenChamber request in the spend log detail view. Provider-private reasoning that never reaches LiteLLM cannot be recovered. Monitor database growth and restrict access to logs and backups. The caller redaction-opt-out guard remains unchanged. The paid router alias is `auto`.
+
+## Lens: agent tracing and investigations
+
+Lens v0.4.0 runs as `litellm-lens` with its own persistent ClickHouse
+(`litellm-lens-clickhouse`, `lens_clickhouse` volume). The existing
+gateway 1.111.1 supports the documented Lens integration (>=1.108.0).
+The two services share a private API network; the database is attached
+only to its private storage network. Neither service publishes a host
+port. Lens is routed by Traefik at https://lens.s3tupw1zard.dev and
+uses the existing gateway login. Host Nginx must restrict the route to
+the trusted network as for the other private services. Do not expose
+trace content publicly. Use a valid TLS certificate for the hostname.
+The Lens image uses the upstream release tag; verify the image digest
+before deployment and let Renovate pin it. ClickHouse uses the exact
+upstream release manifest digest and Keeper/logging settings.
+
+### Before merging (main automatically deploys)
+
+1. In the **existing** LiteLLM UI, create a dedicated virtual key with
+   access only to `chat-glm-5.3-flash` (the existing OpenRouter alias),
+   no Go models, router aliases, admin rights, or unrelated fallbacks.
+   Set a maximum budget of USD 3 per 30 days; verify model access and
+   budget enforcement on the deployed version. This is separate from
+   the Lens service token, signing secret, tracing credential and
+   feedback plugin's read-only administrative credential.
+2. Run the existing provisioning script **from this branch**:
+   
+   ```sh
+   bash scripts/generate-secrets.sh --infisical litellm --apply --prompt
+   ```
+   
+   The four new random credentials are generated only if missing, with
+   no --fresh: LENS_ADMIN_TOKEN, LENS_CLICKHOUSE_PASSWORD,
+   LITELLM_LENS_SERVICE_TOKEN and LENS_GATEWAY_SECRET. Enter the restricted
+   analysis virtual key when asked for LENS_GATEWAY_API_KEY. Confirm all
+   five exist in Production /litellm before merging. Existing credentials
+   are not rotated. Doco-CD will otherwise fail to resolve the required
+   secrets for the entire stack. Do not put keys in Git or logs.
+3. Confirm private DNS, TLS and Nginx forwarding for the Lens hostname
+   (existing wildcard routing can be reused if it meets the access
+   restrictions). See the Traefik Nginx example. Confirm adequate free
+   disk and RAM (Lens limit 2 GiB, ClickHouse limit 4 GiB). Back up the
+   existing gateway DB; no migration or removal of existing volumes is
+   intended. Verify the Lens image and run a staged Compose deployment
+   before rolling out.
+
+### Enable and verify
+
+- After deployment, check both containers and
+  `curl -fsS https://lens.s3tupw1zard.dev/health/ready`.
+  Open the LiteLLM sidebar > Lens, verify gateway SSO and permissions.
+  Also check direct Lens login and verify unauthenticated access to
+  trace data is rejected. The health endpoint alone is not an auth test.
+- Lens discovers analysis models via its restricted gateway key.
+  In Settings > LiteLLM gateway / Analysis verify
+  `chat-glm-5.3-flash` is available with valid price and token metadata.
+  Do not enable a Go analysis model. Start with one manual investigation
+  over synthetic data; check actual OpenRouter spend. Lens automatically
+  configures discovered agents (upstream defaults hourly, 10 traces,
+  USD 10/month per agent). Pause or reduce automatic schedules promptly,
+  using a daily interval and small samples; total cap is the separate
+  gateway key budget, not the per-agent setting. Do not send sensitive
+  traces until the analysis data-sharing policy is acceptable.
+- Trace retention starts at 7 days; monitor ClickHouse disk usage and
+  back up its volume independently. Retention does not guarantee deletion
+  of every derived finding, backup or externally processed copy.
+  Never use `docker compose down -v` as a rollback.
+
+### OpenCode v2 and OpenChamber
+
+Use BerriAI's official OpenCode plugin (OpenCode >=2.3.2). For the
+connected gateway use its HTTPS origin and the existing model key used
+by OpenCode, not the standalone admin token:
+
+```sh
+opencode plugin add github:BerriAI/litellm-lens-plugins
+# Set these in the actual OpenCode background service environment:
+# LITELLM_LENS_OPENCODE_URL=https://api.s3tupw1zard.dev
+# LITELLM_LENS_OPENCODE_API_KEY=<existing OpenCode LiteLLM model key>
+opencode service restart
+```
+
+Leave experimental.openTelemetry and OTEL_EXPORTER_OTLP_* unset on v2
+to avoid duplicate exports. Confirm a synthetic primary-agent task and
+subagent appear with correct attribution in Lens.
+
+For the read-only return path, follow
+https://github.com/s3tupw1zard/opencode-lens-feedback (private repository).
+Its baseUrl is https://api.s3tupw1zard.dev, not the Lens origin or /v1.
+Configure the selected investigation IDs and a separate read-only proxy
+admin credential in the OpenCode service. Never use the master key.
+Test that feedback reaches primary and subagent prompts, does not create
+new model calls, and OpenCode still works when Lens is unavailable.
+OpenChamber needs no extra extension if it uses that OpenCode server.
+
+Traces may contain source code, prompts, tool output and secrets.
+Investigations transmit selected content through OpenRouter. Restrict
+access, avoid collecting sensitive sessions, and verify provider data
+retention controls before enabling production analysis.
+
+References:
+- https://docs.litellm.ai/docs/proxy/lens/deployment/litellm
+- https://github.com/BerriAI/lens/blob/v0.4.0/deploy/lens/compose.yaml
+- https://github.com/BerriAI/lens/blob/v0.4.0/docs/analysis.md
+- https://github.com/BerriAI/lens/blob/v0.4.0/docs/opencode.md

@@ -16,14 +16,15 @@ GENERATED = {
     "searxng": {"SEARXNG_SECRET": ""},
     "crawl4ai": {"CRAWL4AI_API_TOKEN": ""},
     "litellm": {"LITELLM_MASTER_KEY": "sk-", "LITELLM_SALT_KEY": "sk-", "POSTGRES_PASSWORD": "", "UI_PASSWORD": "",
-                "PGVECTOR_ADMIN_PASSWORD": "", "PGVECTOR_DB_PASSWORD": "", "PGVECTOR_SERVER_API_KEY": "sk-"},
+                "PGVECTOR_ADMIN_PASSWORD": "", "PGVECTOR_DB_PASSWORD": "", "PGVECTOR_SERVER_API_KEY": "sk-",
+                "LENS_ADMIN_TOKEN": "", "LENS_CLICKHOUSE_PASSWORD": "", "LITELLM_LENS_SERVICE_TOKEN": "", "LENS_GATEWAY_SECRET": ""},
     "doco-cd": {},
     "traefik": {},
 }
 MANUAL = {
     "traefik": ["TRAEFIK_TRUSTED_PROXY_IP"],
     "doco-cd": ["SECRET_PROVIDER_SITE_URL", "SECRET_PROVIDER_CLIENT_ID", "SECRET_PROVIDER_CLIENT_SECRET"],
-    "litellm": ["OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GENERIC_CLIENT_ID", "GENERIC_CLIENT_SECRET", "PGVECTOR_EMBEDDING_API_KEY"],
+    "litellm": ["OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GENERIC_CLIENT_ID", "GENERIC_CLIENT_SECRET", "PGVECTOR_EMBEDDING_API_KEY", "LENS_GATEWAY_API_KEY"],
 }
 
 
@@ -86,9 +87,9 @@ def main():
             if key in existing:
                 print(f"Keep {path}/{key}")
                 continue
-            # New vector-only credentials have no legacy values to migrate.
-            new_vector_key = app == "litellm" and key.startswith("PGVECTOR_")
-            generate = key in GENERATED[app] and (app != "litellm" or args.fresh or new_vector_key)
+            # New component credentials have no legacy values to migrate; existing entries are never overwritten.
+            new_component_key = app == "litellm" and (key.startswith(("PGVECTOR_", "LENS_")) or key == "LITELLM_LENS_SERVICE_TOKEN")
+            generate = key in GENERATED[app] and (app != "litellm" or args.fresh or new_component_key)
             default = DEFAULTS.get(app, {}).get(key)
             if not args.apply:
                 print(f"Would {'set configured default for' if default is not None else 'generate' if generate else 'require input for'} {path}/{key}")
