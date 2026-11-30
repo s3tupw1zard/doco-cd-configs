@@ -1,7 +1,7 @@
 services:
   litellm:
     container_name: litellm
-    image: ghcr.io/berriai/litellm:1.111.1@sha256:83ead050a8e93842f3468a6cad3c43a0abb267915cdc84a0db8354cfd42dfd7c
+    image: ghcr.io/berriai/litellm:1.112.0-rc.2
     restart: unless-stopped
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     networks:
