@@ -153,7 +153,7 @@ services:
       retries: 15
       start_period: 30s
   meilisearch:
-    image: getmeili/meilisearch:v1.59.0@sha256:159db8c7967f7443f7f4b73fe0382e31cbdc27727641d9867d246c71685ad0e5
+    image: getmeili/meilisearch:v1.35.1
     restart: unless-stopped
     environment:
       MEILI_ENV: production

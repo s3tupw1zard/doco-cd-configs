@@ -135,6 +135,21 @@
       ]
     },
     {
+      "description": "LibreChat Meilisearch: retain exact database-compatible version; all engine version upgrades require explicit data migration",
+      "matchFileNames": [
+        "apps/librechat/**"
+      ],
+      "matchPackageNames": [
+        "getmeili/meilisearch",
+        "docker.io/getmeili/meilisearch"
+      ],
+      "allowedVersions": "/^v?1\\.35\\.1$/",
+      "addLabels": [
+        "meilisearch",
+        "database"
+      ]
+    },
+    {
       "description": "Never update archived applications",
       "matchFileNames": [
         "archive/**"
