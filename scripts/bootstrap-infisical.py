@@ -17,12 +17,10 @@ GENERATED = {
     "crawl4ai": {"CRAWL4AI_API_TOKEN": ""},
     "litellm": {"LITELLM_MASTER_KEY": "sk-", "LITELLM_SALT_KEY": "sk-", "POSTGRES_PASSWORD": "", "UI_PASSWORD": "",
                 "PGVECTOR_ADMIN_PASSWORD": "", "PGVECTOR_DB_PASSWORD": "", "PGVECTOR_SERVER_API_KEY": "sk-"},
-    "morphic": {"BETTER_AUTH_SECRET": "", "POSTGRES_PASSWORD": "", "REDIS_PASSWORD": ""},
     "doco-cd": {},
     "traefik": {},
 }
 MANUAL = {
-    "morphic": ["OPENAI_COMPATIBLE_API_KEY", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "BOOTSTRAP_ADMIN_EMAIL"],
     "traefik": ["TRAEFIK_TRUSTED_PROXY_IP"],
     "doco-cd": ["SECRET_PROVIDER_SITE_URL", "SECRET_PROVIDER_CLIENT_ID", "SECRET_PROVIDER_CLIENT_SECRET"],
     "litellm": ["OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GENERIC_CLIENT_ID", "GENERIC_CLIENT_SECRET", "PGVECTOR_EMBEDDING_API_KEY"],
@@ -37,13 +35,6 @@ DEFAULTS = {
         "PROXY_BASE_URL": "https://api.s3tupw1zard.dev",
         "SEARXNG_API_BASE": "https://search.s3tupw1zard.dev",
         "UI_USERNAME": "admin"
-    },
-    "morphic": {
-        "OPENAI_COMPATIBLE_API_BASE_URL": "https://api.s3tupw1zard.dev/v1",
-        "SEARXNG_API_URL": "https://search.s3tupw1zard.dev",
-        "CRAWL4AI_BASE_URL": "http://crawl4ai:11235",
-        "BETTER_AUTH_URL": "https://morphic.s3tupw1zard.dev",
-        "OIDC_ISSUER": "https://id.s3tupw1zard.ovh"
     }
 }
 
@@ -57,7 +48,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", choices=["all", *GENERATED])
     parser.add_argument("--apply", action="store_true", help="Actually create missing objects")
-    parser.add_argument("--fresh", action="store_true", help="Allow new random credentials for staged LiteLLM/Morphic; never use for migrations")
+    parser.add_argument("--fresh", action="store_true", help="Allow new random credentials for staged LiteLLM; never use for migrations")
     parser.add_argument("--prompt", action="store_true", help="Prompt for missing externally issued or existing credentials (hidden input)")
     args = parser.parse_args()
     origin = os.environ.get("INFISICAL_DOMAIN", "").rstrip("/")
@@ -97,7 +88,7 @@ def main():
                 continue
             # New vector-only credentials have no legacy values to migrate.
             new_vector_key = app == "litellm" and key.startswith("PGVECTOR_")
-            generate = key in GENERATED[app] and (app not in ("litellm", "morphic") or args.fresh or new_vector_key)
+            generate = key in GENERATED[app] and (app != "litellm" or args.fresh or new_vector_key)
             default = DEFAULTS.get(app, {}).get(key)
             if not args.apply:
                 print(f"Would {'set configured default for' if default is not None else 'generate' if generate else 'require input for'} {path}/{key}")

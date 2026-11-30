@@ -5,20 +5,20 @@
 Active targets: `main-devnode` (applications and updater) and `updater-devnode` (main controller only). Previous targets and retired apps are preserved in `archive/`. Archiving repository files does not stop containers; review existing deployments before switching targets. Never run down -v to migrate.
 
 ### Infisical
-Create folders in the new Production environment: /searxng, /crawl4ai, /litellm, /morphic, /librechat and /doco-cd. The new project UUID is 249698ea-20b9-43f5-9066-95a0af265dac; the environment slug is prod. Grant the Doco-CD machine identity read access only to the needed folders. Bootstrap Doco-CD manually using apps/doco-cd/compose.main-devnode.yaml and SECRET_PROVIDER_SITE_URL, SECRET_PROVIDER_CLIENT_ID, SECRET_PROVIDER_CLIENT_SECRET from the new identity. Do not commit the bootstrap environment. Verify container DNS can resolve the Infisical host.
+Create folders in the new Production environment: /searxng, /crawl4ai, /litellm, /librechat and /doco-cd. The new project UUID is 249698ea-20b9-43f5-9066-95a0af265dac; the environment slug is prod. Grant the Doco-CD machine identity read access only to the needed folders. Bootstrap Doco-CD manually using apps/doco-cd/compose.main-devnode.yaml and SECRET_PROVIDER_SITE_URL, SECRET_PROVIDER_CLIENT_ID, SECRET_PROVIDER_CLIENT_SECRET from the new identity. Do not commit the bootstrap environment. Verify container DNS can resolve the Infisical host.
 
 Generate once per new app, in a private terminal, and paste the output into the matching Infisical folder:
 
     bash scripts/generate-secrets.sh searxng
     bash scripts/generate-secrets.sh crawl4ai
 
-Do not regenerate secrets for existing deployments. The script also offers litellm and morphic, but reuse existing LiteLLM keys and database credentials when migrating.
+Do not regenerate secrets for existing deployments. The script also offers litellm; reuse existing LiteLLM keys and database credentials when migrating.
 
 ### Network
-Host Nginx and NetBird are external. Traefik binds only to loopback port 8080; SearXNG routes through Traefik. Crawl4AI remains on host loopback 11235 and a dedicated internal Docker network for Morphic. See apps/traefik/README.md for required shared network and Nginx configuration. SearXNG JSON is enabled and the limiter is disabled for private use only. Do not expose publicly. Configure NetBird-only Nginx vhosts with TLS if remote access is needed. Crawl4AI requires bearer authentication; never allow crawling private or link-local destinations. Verify outbound restrictions and API authentication before enabling the service. No Docker socket is mounted into crawler.
+Host Nginx and NetBird are external. Traefik binds only to loopback port 8080; SearXNG routes through Traefik. Crawl4AI remains on host loopback 11235 and a dedicated Docker network named morphic-crawler, retained for LibreChat. See apps/traefik/README.md for required shared network and Nginx configuration. SearXNG JSON is enabled and the limiter is disabled for private use only. Do not expose publicly. Configure NetBird-only Nginx vhosts with TLS if remote access is needed. Crawl4AI requires bearer authentication; never allow crawling private or link-local destinations. Verify outbound restrictions and API authentication before enabling the service. No Docker socket is mounted into crawler.
 
 ### Deployment status
-Search services are prepared, not runtime-tested. Verify image versions/digests, settings mounts, health and JSON search. The new Infisical UUID is configured; secrets still need to be created. Doco-CD bootstrap requires explicit manual setup. LiteLLM is registered in the main devnode target. Before merging the activation change, migrate or stop the existing standalone instance and verify Infisical secrets, database and routing; the prior configuration stays archived. Morphic replaces Scira in the main target. No separate cloud APIs, storage, billing, or source fork. See apps/morphic/README.md for prerequisites and account bootstrap. Removing Scira from the repo does not stop old containers; stop the old project explicitly without deleting volumes.
+Search services are prepared, not runtime-tested. Verify image versions/digests, settings mounts, health and JSON search. The new Infisical UUID is configured; secrets still need to be created. Doco-CD bootstrap requires explicit manual setup. LiteLLM is registered in the main devnode target. Before merging the activation change, migrate or stop the existing standalone instance and verify Infisical secrets, database and routing; the prior configuration stays archived. Morphic is retired and its manifests and Doco-CD deployment descriptor are retained under archive/morphic. Removing a deployment from Git does not reliably stop existing containers; see the retirement instructions below.
 
 ### Smoke tests
     curl -fsS -H 'Host: search.s3tupw1zard.dev' 'http://127.0.0.1:8080/search?q=flutter&format=json'
@@ -26,7 +26,7 @@ Search services are prepared, not runtime-tested. Verify image versions/digests,
 
 Verify unauthenticated crawler requests fail and authenticated requests use the intended token. Do not enable public ingress.
 
-LiteLLM manifests are in apps/litellm/ and registered in the main target; see its migration prerequisites before merging. Morphic setup is in apps/morphic/README.md.
+LiteLLM manifests are in apps/litellm/ and registered in the main target; see its migration prerequisites before merging. LibreChat setup is in apps/librechat/README.md.
 
 ### Controller bootstrap
 Store SECRET_PROVIDER_SITE_URL (full HTTPS URL), SECRET_PROVIDER_CLIENT_ID and SECRET_PROVIDER_CLIENT_SECRET in Production /doco-cd, and in a local chmod 600 bootstrap env file. From the repository root run:
@@ -41,24 +41,27 @@ Requires Python 3 and an access token with folder/secret list and create permiss
     bash scripts/generate-secrets.sh --infisical all
     bash scripts/generate-secrets.sh --infisical all --apply --prompt
 
-Only POST create operations are used; existing keys are skipped, no values are printed. Missing manual values are skipped if empty. LiteLLM/Morphic random secrets are not generated by default: reuse existing credentials via --prompt; for genuinely fresh installations run the selected app with --apply --fresh --prompt. Revoke the provisioning token after use. API v4 secrets and v2 folders must be supported by your server. No live provisioning is performed by this repository change.
+Only POST create operations are used; existing keys are skipped, no values are printed. Missing manual values are skipped if empty. LiteLLM random secrets are not generated by default: reuse existing credentials via --prompt; for genuinely fresh installations run the selected app with --apply --fresh --prompt. Revoke the provisioning token after use. API v4 secrets and v2 folders must be supported by your server. No live provisioning is performed by this repository change.
 
 ### Image updates
 Renovate is the single Docker Compose version-update bot. It scans only apps/** and pins images by digest; archive/** is excluded. Dependabot version-update configuration and its auto-merge workflow are removed to avoid duplicate PRs; GitHub security alerts/security updates are separate repository settings and need not be disabled. All image PRs require manual merge because main is automatically deployed and there are no end-to-end deployment checks. Stable minor/patch and digest updates should be reviewed promptly; release candidates are not intentionally selected. Doco-CD main/updater are grouped to keep their image versions aligned.
 
 Database compatibility policy:
-- LiteLLM stays on postgres:16-alpine; Morphic stays on postgres:17-alpine. Renovate can refresh the digest for these major tags, but cannot propose a different major.
+- LiteLLM stays on postgres:16-alpine. Renovate can refresh its digest, but cannot propose a different major.
 - Valkey stays on major 9 Alpine. PostgreSQL/Valkey major changes require a separate migration PR, backups, restore/rollback rehearsal, and application compatibility tests. PostgreSQL 18+ also changes the official image volume layout.
-- Morphic uses upstream's commit-SHA image tag. Renovate can pin its digest, but do not rely on it to discover stable releases from SHA tags; review upstream releases manually and update the SHA and digest together.
 - Review LiteLLM updates for SSO, migrations, virtual key permissions, tool calls and the OpenCode hook. Review crawler changes for auth and destination restrictions. Never auto-merge digest updates to mutable latest tags without checking the resulting release.
 
 As of 2026-11-28 PostgreSQL 16 and 17 are supported until 2028-11-09 and 2029-11-08 respectively. Prefer current minor versions within each series (16.16 and 17.12 on this date). See https://www.postgresql.org/support/versioning/ and https://github.com/docker-library/docs/blob/master/postgres/README.md. Review the lifecycle periodically.
 
 ### Service connectivity
-Docker service DNS names are fixed inside each Compose project (postgres, valkey, socket-proxy); do not store them as secrets. LiteLLM and Morphic use the existing HTTPS SearXNG subdomain; Morphic uses the HTTPS LiteLLM subdomain. Ensure DNS and TLS from containers work. Existing /litellm/SEARXNG_API_BASE must be updated manually to https://search.s3tupw1zard.dev, because provisioning never overwrites values. Crawl4AI retains host loopback and is reachable from Morphic on the dedicated morphic-crawler network. Create that network before merging. Morphic uses its own PostgreSQL/Valkey. See each app README for activation prerequisites.
+Docker service DNS names are fixed inside each Compose project (postgres, valkey, socket-proxy); do not store them as secrets. LiteLLM uses the existing HTTPS SearXNG subdomain; LibreChat uses the HTTPS LiteLLM subdomain. Ensure DNS and TLS from containers work. Existing /litellm/SEARXNG_API_BASE must be updated manually to https://search.s3tupw1zard.dev, because provisioning never overwrites values. Crawl4AI retains host loopback and is reachable from LibreChat on the existing morphic-crawler network. Keep that network; it is still needed. See each app README for activation prerequisites.
 
 No vector-store backend is configured for LiteLLM. LiteLLM's native
 PostgreSQL-backed memory API remains available without any additional stack.
 
 
 LibreChat is registered in the main devnode target. See [its setup and pre-merge checklist](apps/librechat/README.md). Its LiteLLM key must not permit OpenCode Go models or model administration.
+
+### Retiring Morphic
+
+After this archive change is deployed, verify whether the old Compose project `morphic` is still running (`docker compose -p morphic ps -a`). If necessary, stop it with `docker compose -p morphic stop` or remove its containers using `docker compose -p morphic down` with the archived Compose file and existing environment. Never add `-v`, delete Infisical secrets, or remove the external `morphic-crawler` network: LibreChat and Crawl4AI still use that network. Back up the database and volumes before any future data disposal. Review and disable only the old Morphic ingress/OIDC client if no longer needed.
