@@ -60,18 +60,6 @@
     },
     {
       "matchFileNames": [
-        "apps/morphic/**"
-      ],
-      "matchPackageNames": [
-        "ghcr.io/miurla/morphic"
-      ],
-      "addLabels": [
-        "morphic",
-        "ai"
-      ]
-    },
-    {
-      "matchFileNames": [
         "apps/searxng/**"
       ],
       "matchPackageNames": [
@@ -104,20 +92,6 @@
         "postgres"
       ],
       "allowedVersions": "/^16(?:\\.\\d+)?-alpine$/",
-      "addLabels": [
-        "postgres",
-        "database"
-      ]
-    },
-    {
-      "description": "Morphic PostgreSQL: maintain major 17, including same-tag digest updates; major changes require separate data migration",
-      "matchFileNames": [
-        "apps/morphic/**"
-      ],
-      "matchPackageNames": [
-        "postgres"
-      ],
-      "allowedVersions": "/^17(?:\\.\\d+)?-alpine$/",
       "addLabels": [
         "postgres",
         "database"
