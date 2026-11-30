@@ -1,0 +1,185 @@
+services:
+  librechat:
+    container_name: librechat
+    image: ghcr.io/librechat-ai/librechat:v0.8.9@sha256:51550d041e298f0740d98743a3ffdeac9be4cf6dcb1bcd938e6db8779c420fc4
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3080"
+      NODE_ENV: production
+      DOMAIN_CLIENT: https://chat.s3tupw1zard.dev
+      DOMAIN_SERVER: https://chat.s3tupw1zard.dev
+      CONFIG_PATH: /app/librechat.yaml
+      LIBRECHAT_TEMP_CREDENTIALS_PATH: /app/data/.env.temp
+      MONGO_URI: mongodb://librechat:${MONGO_APP_PASSWORD:?required}@mongodb:27017/LibreChat?authSource=LibreChat
+      SEARCH: "true"
+      RAG_API_URL: http://rag-api:8000
+      ADMIN_PANEL_URL: https://chat-admin.s3tupw1zard.dev
+      SCHEDULES_SINGLE_PROCESS: "true"
+      CRAWL4AI_API_TOKEN: ${CRAWL4AI_API_TOKEN:?required}
+      MEILI_HOST: http://meilisearch:7700
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?required}
+      CREDS_KEY: ${CREDS_KEY:?required}
+      CREDS_IV: ${CREDS_IV:?required}
+      JWT_SECRET: ${JWT_SECRET:?required}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?required}
+      LITELLM_API_KEY: ${LITELLM_API_KEY:?required}
+      ALLOW_EMAIL_LOGIN: "false"
+      ALLOW_REGISTRATION: "false"
+      ALLOW_SOCIAL_LOGIN: "true"
+      ALLOW_SOCIAL_REGISTRATION: "true"
+      ALLOW_SHARED_LINKS: "false"
+      OPENID_CLIENT_ID: ${OPENID_CLIENT_ID:?required}
+      OPENID_CLIENT_SECRET: ${OPENID_CLIENT_SECRET:?required}
+      OPENID_ISSUER: ${OPENID_ISSUER:?required}
+      OPENID_SESSION_SECRET: ${OPENID_SESSION_SECRET:?required}
+      OPENID_SCOPE: "openid profile email"
+      OPENID_BUTTON_LABEL: Pocket ID
+      OPENID_CALLBACK_URL: /oauth/openid/callback
+      IMAGE_GEN_OAI_API_KEY: ${LITELLM_API_KEY:?required}
+      IMAGE_GEN_OAI_BASEURL: https://api.s3tupw1zard.dev/v1
+      IMAGE_GEN_OAI_MODEL: image-flux-3-klein
+    volumes:
+      - ./librechat.yaml:/app/librechat.yaml:ro
+      - images:/app/client/public/images
+      - uploads:/app/uploads
+      - logs:/app/api/logs
+      - skills:/app/skill
+      - data:/app/data
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
+    networks:
+      - default
+      - traefik
+      - morphic-crawler
+      - rag-client
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik
+      traefik.http.routers.librechat.rule: Host(`chat.s3tupw1zard.dev`)
+      traefik.http.routers.librechat.entrypoints: web
+      traefik.http.routers.librechat.service: librechat
+      traefik.http.services.librechat.loadbalancer.server.port: "3080"
+  admin-panel:
+    image: ghcr.io/librechat-ai/librechat-admin-panel:1.1.0
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      SESSION_SECRET: ${ADMIN_PANEL_SESSION_SECRET:?required}
+      API_SERVER_URL: http://librechat:3080
+      VITE_API_BASE_URL: https://chat.s3tupw1zard.dev
+      SESSION_COOKIE_SECURE: "true"
+      ADMIN_SSO_ONLY: "true"
+    depends_on:
+      - librechat
+    networks:
+      - default
+      - traefik
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik
+      traefik.http.routers.librechat-admin.rule: Host(`chat-admin.s3tupw1zard.dev`)
+      traefik.http.routers.librechat-admin.entrypoints: web
+      traefik.http.routers.librechat-admin.service: librechat-admin
+      traefik.http.services.librechat-admin.loadbalancer.server.port: "3000"
+    mem_limit: 384m
+    cpus: 0.5
+  rag-api:
+    image: ghcr.io/librechat-ai/librechat-rag-api-dev-lite:v0.9.1
+    restart: unless-stopped
+    environment:
+      RAG_PORT: "8000"
+      DB_HOST: rag-db
+      POSTGRES_DB: librechat_rag
+      POSTGRES_USER: librechat_rag
+      POSTGRES_PASSWORD: ${RAG_POSTGRES_PASSWORD:?required}
+      JWT_SECRET: ${JWT_SECRET:?required}
+      RAG_OPENAI_API_KEY: ${LITELLM_API_KEY:?required}
+      RAG_OPENAI_BASEURL: https://api.s3tupw1zard.dev/v1
+      EMBEDDINGS_PROVIDER: openai
+      EMBEDDINGS_MODEL: embedding-text-embedding-3-small
+      RAG_CHECK_EMBEDDING_CTX_LENGTH: "false"
+      RAG_USE_FULL_CONTEXT: "false"
+      DEBUG_RAG_API: "false"
+      PARALLEL_EXECUTION: "2"
+    depends_on:
+      rag-db:
+        condition: service_healthy
+    networks:
+      - rag-client
+      - rag-db
+      - rag-egress
+    mem_limit: 1536m
+    cpus: 1.5
+  rag-db:
+    # Upstream LibreChat Compose pgvector image; separate from LiteLLM's database.
+    image: pgvector/pgvector:0.8.0-pg15-trixie
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: librechat_rag
+      POSTGRES_USER: librechat_rag
+      POSTGRES_PASSWORD: ${RAG_POSTGRES_PASSWORD:?required}
+    volumes:
+      - rag-db:/var/lib/postgresql/data
+    networks:
+      - rag-db
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "librechat_rag", "-d", "librechat_rag"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 768m
+    cpus: 1.0
+  mongodb:
+    image: mongo:8.0.20
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?required}
+      MONGO_INITDB_DATABASE: LibreChat
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?required}
+    volumes:
+      - mongodb:/data/db
+      - ./mongo-init.js:/docker-entrypoint-initdb.d/10-librechat.js:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --host 127.0.0.1 --username librechat --password \"$$MONGO_APP_PASSWORD\" --authenticationDatabase LibreChat --eval 'db.runCommand({ping:1}).ok' LibreChat | grep -qx 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+  meilisearch:
+    image: getmeili/meilisearch:v1.35.1
+    restart: unless-stopped
+    environment:
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?required}
+    volumes:
+      - meilisearch:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:7700/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+volumes:
+  rag-db:
+  mongodb:
+  meilisearch:
+  images:
+  uploads:
+  logs:
+  skills:
+  data:
+networks:
+  traefik:
+    external: true
+  morphic-crawler:
+    external: true
+  rag-client:
+    internal: true
+  rag-db:
+    internal: true
+  rag-egress:

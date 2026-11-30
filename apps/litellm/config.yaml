@@ -122,6 +122,121 @@ model_list:
       model: openai/gpt-5.6-luna
       api_key: os.environ/OPENAI_API_KEY
       reasoning_effort: "none"
+  # General chat: strictly separate from OpenCode Go allowance.
+  - model_name: free-nemotron-lightning
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3.5-lightning:free
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: chat
+  - model_name: free-ernie-5.5-flash
+    litellm_params:
+      model: openrouter/baidu/ernie-5.5-flash-preview:free
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: chat
+  - model_name: free-nemotron-super-vl
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3.5-super-vl:free
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: chat
+  - model_name: free-nemotron-ultra
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: chat
+  - model_name: chat-mimo-v2.6-flash-mopd
+    litellm_params:
+      model: openrouter/xiaomi/mimo-v2.6-flash-mopd
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: chat
+  - model_name: chat-glm-5.3
+    litellm_params:
+      model: openrouter/z-ai/glm-5.3
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: chat
+
+  # Explicit image and decision endpoints (not chat solver tiers).
+  - model_name: image-recraft-v4.1-flash
+    litellm_params:
+      model: openrouter/recraft/recraft-v4.1-flash
+      api_key: os.environ/OPENROUTER_API_KEY
+      drop_params: true
+    model_info:
+      mode: image_generation
+  - model_name: image-flux-3-klein
+    litellm_params:
+      model: openrouter/black-forest-labs/flux-3-image-klein
+      api_key: os.environ/OPENROUTER_API_KEY
+      drop_params: true
+    model_info:
+      mode: image_generation
+  - model_name: image-muse
+    litellm_params:
+      model: openrouter/meta/muse-image
+      api_key: os.environ/OPENROUTER_API_KEY
+      drop_params: true
+    model_info:
+      mode: image_generation
+  - model_name: decision-jev-1.14
+    litellm_params:
+      model: openrouter/typesafe/jev-1.14
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: evaluation
+
+  - model_name: auto-free
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_default_model: free-nemotron-super-vl
+      complexity_router_config:
+        classifier_type: heuristic
+        classification_mode: user_turn
+        modality_routing: true
+        modality_pin_override: true
+        tiers:
+          SIMPLE: free-nemotron-lightning
+          MEDIUM: free-ernie-5.5-flash
+          COMPLEX: free-nemotron-super-vl
+          REASONING: free-nemotron-ultra
+    model_info:
+      mode: chat
+  - model_name: auto-paid
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_default_model: chat-glm-5.3-flash
+      complexity_router_config:
+        classifier_type: jev
+        jev_classifier_config:
+          deployment_name: decision-jev-1.14
+          timeout_ms: 3000
+        classifier_fallback: heuristic
+        classifier_context_window_size: 2
+        classifier_context_budget_chars: 4000
+        classification_mode: user_turn
+        modality_routing: true
+        modality_pin_override: true
+        tiers:
+          SIMPLE: chat-glm-5.3-flash
+          MEDIUM: chat-mimo-v2.6-flash-mopd
+          COMPLEX: chat-deepseek-v4.1-flash
+          REASONING: chat-glm-5.3
+    model_info:
+      mode: chat
+
+  # Dedicated general-use embedding model for LibreChat RAG (not OpenCode Go).
+  - model_name: embedding-text-embedding-3-small
+    litellm_params:
+      model: openrouter/openai/text-embedding-3-small
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: embedding
+      max_input_tokens: 8192
+
 search_tools:
   - search_tool_name: searxng-search
     litellm_params:
