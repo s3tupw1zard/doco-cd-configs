@@ -146,6 +146,21 @@
       ]
     },
     {
+      "description": "LibreChat MongoDB: retain major 8, allow stable minor, patch and digest updates; major changes require a separate migration",
+      "matchFileNames": [
+        "apps/librechat/**"
+      ],
+      "matchPackageNames": [
+        "mongo",
+        "docker.io/library/mongo"
+      ],
+      "allowedVersions": "/^8(?:\\.\\d+){0,2}$/",
+      "addLabels": [
+        "mongodb",
+        "database"
+      ]
+    },
+    {
       "description": "Never update archived applications",
       "matchFileNames": [
         "archive/**"
