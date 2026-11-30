@@ -64,7 +64,7 @@ services:
       traefik.http.routers.librechat.service: librechat
       traefik.http.services.librechat.loadbalancer.server.port: "3080"
   admin-panel:
-    image: ghcr.io/librechat-ai/librechat-admin-panel:1.1.0
+    image: ghcr.io/librechat-ai/librechat-admin-panel:1.1.0@sha256:766e518450da1adaea90fd17cbf7fb87e6d31cd8b23b38e9bfba0be2cf1c8d6a
     restart: unless-stopped
     environment:
       PORT: "3000"
@@ -88,7 +88,7 @@ services:
     mem_limit: 384m
     cpus: 0.5
   rag-api:
-    image: ghcr.io/librechat-ai/librechat-rag-api-dev-lite:v0.9.1
+    image: ghcr.io/librechat-ai/librechat-rag-api-dev-lite:v0.9.1@sha256:6454a8e5df26bbef13b901f5ff57b36d3c5fe34c1c994173569398a1e08d76f4
     restart: unless-stopped
     environment:
       RAG_PORT: "8000"
@@ -134,7 +134,7 @@ services:
     mem_limit: 768m
     cpus: 1.0
   mongodb:
-    image: mongo:8.0.20
+    image: mongo:8.0.20@sha256:098862b1339f031900ca66cf8fef799e616d6324fa41b9a263f2ec899552c1ef
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: root
@@ -151,7 +151,7 @@ services:
       retries: 15
       start_period: 30s
   meilisearch:
-    image: getmeili/meilisearch:v1.35.1
+    image: getmeili/meilisearch:v1.35.1@sha256:8b57fc3c7f46535ddef3828df1538465ac19d892eb57c9a10da6df0880bd5856
     restart: unless-stopped
     environment:
       MEILI_ENV: production
