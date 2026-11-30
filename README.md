@@ -61,4 +61,4 @@ No vector-store backend is configured for LiteLLM. LiteLLM's native
 PostgreSQL-backed memory API remains available without any additional stack.
 
 
-LibreChat is registered in the main devnode target. See [its setup and pre-merge checklist](apps/librechat/README.md). Its LiteLLM key must not permit OpenCode Go models or model administration.
+LibreChat is registered in the main devnode target. See [its setup and pre-merge checklist](apps/librechat/README.md). Its dedicated LiteLLM key may permit only the two explicitly configured Go coding models in addition to the documented chat, image and auxiliary aliases; never grant model administration or an unrestricted wildcard.

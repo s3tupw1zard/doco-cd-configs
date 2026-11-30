@@ -205,7 +205,7 @@ model_list:
           REASONING: free-nemotron-ultra
     model_info:
       mode: chat
-  - model_name: auto-paid
+  - model_name: auto
     litellm_params:
       model: auto_router/complexity_router
       complexity_router_default_model: chat-glm-5.3-flash
@@ -258,7 +258,8 @@ litellm_settings:
     - opencode_guard.proxy_handler_instance
     - openrouter_prices.proxy_handler_instance
   drop_params: false
-  turn_off_message_logging: true
+  # Temporary diagnostics: re-enable redaction when finished.
+  turn_off_message_logging: false
   num_retries: 0
 router_settings:
   num_retries: 0

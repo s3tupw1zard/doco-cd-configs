@@ -16,7 +16,9 @@ Pocket ID is the only login method; social registration provisions accounts from
 3. Create a confidential Pocket ID OAuth/OIDC client restricted to your account/allowed groups. Redirect URI: https://chat.s3tupw1zard.dev/oauth/openid/callback. Set OPENID_CLIENT_ID/SECRET and OPENID_ISSUER (actual Pocket ID issuer, not discovery URL). Verify unauthorized users cannot sign in. Do not use a publicly accessible unrestricted IdP client.
 4. LITELLM_API_KEY must be a dedicated virtual key, NOT the master key. Give it a modest budget (e.g. USD 5/month) and only these aliases plus the three image aliases and decision classifier dependency:
    - auto-free
-   - auto-paid
+   - auto
+   - go-deepseek-v4.1-flash
+   - go-glm-5.3-flash
    - free-nemotron-lightning
    - free-ernie-5.5-flash
    - free-nemotron-super-vl
@@ -37,7 +39,7 @@ Pocket ID is the only login method; social registration provisions accounts from
    If new aliases cannot be selected before rollout, create a restricted key using already-deployed chat aliases, then extend its allowlist after LiteLLM reconciles. Never use an unrestricted temporary key. Free-only users should get a separate key with only auto-free and its four dependencies (no paid or image models).
 5. Existing /litellm/OPENROUTER_API_KEY is reused, no new LiteLLM secrets. Verify account credits and free-model limits. Review OpenRouter provider privacy/data policies before sending sensitive content.
 6. Verify DNS, TLS, Nginx wildcard, and the existing traefik Docker network. Confirm image digests and dependency health checks on staging; Mongo/Meili tags are intentionally matching upstream v0.8.9 Compose, not yet digest-pinned. Back up persistent volumes.
-7. Check LiteLLM Auto Router availability in Admin UI (Complexity, not Capability/Fuse). auto-free uses local heuristics only; auto-paid uses deployed Jev 1.14 with heuristic fallback, not Go. Both reclassify new user turns; no paid fallback for free. If the installed license/slot limits reject a router, do not merge until resolved. Existing DB-managed aliases must not conflict with these file-managed names.
+7. Check LiteLLM Auto Router availability in Admin UI (Complexity, not Capability/Fuse). auto-free uses local heuristics only; auto uses deployed Jev 1.14 with heuristic fallback, not Go. Both reclassify new user turns; no paid fallback for free. If the installed license/slot limits reject a router, do not merge until resolved. Existing DB-managed aliases must not conflict with these file-managed names.
 
 ## Validation before activation
 
@@ -73,3 +75,9 @@ References:
 - https://www.librechat.ai/docs/configuration/scheduled_chats
 - https://www.librechat.ai/docs/configuration/tools/code_interpreter
 - https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/web_search
+
+## Model selection and router rename
+
+The existing paid complexity router is now `auto`; `auto-free` remains unchanged. Update the dedicated LibreChat virtual key: replace `auto-paid` with `auto` and add only `go-deepseek-v4.1-flash` and `go-glm-5.3-flash`; keep the existing paid title alias `chat-glm-5.3-flash`. Check other keys, teams, aliases, saved agent presets, existing conversations and DB-managed models for stale `auto-paid` references. Do not add an unrestricted wildcard or a compatibility alias. Both Go models are explicitly selected for coding/agent work only; ordinary chat, title generation and the routers do not use Go. OpenCode Go is designed for coding agents; do not use its allowance for unrelated general chat. The custom endpoint supplies its own User-Agent and LibreChat's conversation ID as `X-LiteLLM-Session-Id`. The existing gateway guard is unchanged; verify first-turn IDs are real, distinct across conversations, and stable across subsequent messages, with tool continuations and streaming. If the client supplies `new`, a missing ID or a generic/shared ID, do not consider Go integration ready; fix client-side conversation ID resolution rather than bypassing the guard. Verify paid title generation works even when free providers are rate limited. No paid provider can guarantee availability; credits and key budget must remain sufficient. Existing memory continues to use the free model. No new Infisical secrets are required.
+
+See https://opencode.ai/docs/console/go/ and https://openrouter.ai/z-ai/glm-5.3-flash.

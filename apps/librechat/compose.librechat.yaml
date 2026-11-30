@@ -57,6 +57,8 @@ services:
       - morphic-crawler
       - rag-client
     labels:
+      # Recreate on bind-mounted YAML changes.
+      io.driftware.librechat.config-revision: go-auto-title-v1
       traefik.enable: "true"
       traefik.docker.network: traefik
       traefik.http.routers.librechat.rule: Host(`chat.s3tupw1zard.dev`)

@@ -48,10 +48,17 @@ endpoints:
     - name: LiteLLM
       apiKey: "${LITELLM_API_KEY}"
       baseURL: https://api.s3tupw1zard.dev/v1
+      # The gateway forwards identification/affinity only for Go requests.
+      # Use LibreChat's own identification, not OpenCode impersonation.
+      headers:
+        User-Agent: LibreChat/0.8.9
+        X-LiteLLM-Session-Id: '{{LIBRECHAT_BODY_CONVERSATIONID}}'
       models:
         default:
           - auto-free
-          - auto-paid
+          - auto
+          - go-deepseek-v4.1-flash
+          - go-glm-5.3-flash
           - free-nemotron-lightning
           - free-ernie-5.5-flash
           - free-nemotron-super-vl
@@ -66,6 +73,6 @@ endpoints:
           - chat-gpt-5.6-luna
         fetch: false
       titleConvo: true
-      titleModel: free-nemotron-lightning
+      titleModel: chat-glm-5.3-flash
       summarize: false
       modelDisplayLabel: LiteLLM
