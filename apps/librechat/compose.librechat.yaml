@@ -134,7 +134,7 @@ services:
     mem_limit: 768m
     cpus: 1.0
   mongodb:
-    image: mongo:8.0.20@sha256:098862b1339f031900ca66cf8fef799e616d6324fa41b9a263f2ec899552c1ef
+    image: mongo:8.3.17@sha256:747773029b84309981a3624a1af64ffc8c4d792283cc0834f26fe01fc6d28b34
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: root
