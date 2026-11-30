@@ -202,7 +202,7 @@ services:
       - source: lens_logging
         target: /etc/clickhouse-server/config.d/lens-logging.xml
     healthcheck:
-      test: ["CMD-SHELL", "clickhouse-client --host 127.0.0.1 --user lens --password \"$CLICKHOUSE_PASSWORD\" --query 'SELECT 1' >/dev/null"]
+      test: ["CMD-SHELL", "clickhouse-client --host 127.0.0.1 --user lens --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1' >/dev/null"]
       interval: 5s
       timeout: 5s
       retries: 30
