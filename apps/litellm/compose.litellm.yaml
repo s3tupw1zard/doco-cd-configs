@@ -133,7 +133,7 @@ services:
       start_period: 60s
   lens:
     container_name: litellm-lens
-    image: ghcr.io/berriai/lens:0.6.0@sha256:257e148ac9f5d639cdf22bcd4a833d2774d3dd3a63c1c011e7f2d6d7d73a0b35
+    image: ghcr.io/berriai/lens:0.8.0@sha256:a9e488ba2c56025bd671a1e384115de3d1c062f9b2c5bec38eb2a2b3f6efdabc
     restart: unless-stopped
     # Same supervisor as upstream v0.4.0; Infisical supplies credentials directly.
     entrypoint: ["/usr/local/bin/node", "/app/agent-chat/dist/supervisor.js"]
