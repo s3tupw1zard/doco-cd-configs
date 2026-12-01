@@ -63,3 +63,6 @@ LiteLLM's PGVector connector and LibreChat's RAG database are separate persisten
 LibreChat is registered in the main devnode target. See [its setup and validation checklist](apps/librechat/README.md). Its dedicated LiteLLM key may permit only the two explicitly configured Go coding models in addition to the documented chat, image and auxiliary aliases; never grant model administration or an unrestricted wildcard.
 
 LiteLLM Lens shares the LiteLLM stack and has a dedicated ClickHouse volume. Before activating it, provision the five new /litellm entries and the budget-limited OpenRouter analysis key, verify private ingress for lens.s3tupw1zard.dev, and follow the [Lens setup and validation checklist](apps/litellm/README.md#lens-agent-tracing-and-investigations).
+
+### Volume backup and restore
+Named volumes of all active stacks can be archived, restored with owners and permissions, and migrated to another server with `scripts/volume-backup.sh`, `scripts/volume-restore.sh` and `scripts/volume-migrate.sh`. Stops the updater first, then the main controller, and restarts only what it stopped. Restore refuses to run while Compose containers are up and never starts doco-cd implicitly. See [docs/volume-backup-restore.md](docs/volume-backup-restore.md) for inventory, ordering, bundle layout and open verification gaps. Never use `down -v`.
