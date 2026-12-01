@@ -24,6 +24,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?required}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?required}
       LITELLM_API_KEY: ${LITELLM_API_KEY:?required}
+      # Full rerank URL consumed by LibreChat's Cohere-compatible adapter.
+      COHERE_API_URL: https://api.s3tupw1zard.dev/v1/rerank
       ALLOW_EMAIL_LOGIN: "false"
       ALLOW_REGISTRATION: "false"
       ALLOW_SOCIAL_LOGIN: "true"
@@ -58,7 +60,7 @@ services:
       - rag-client
     labels:
       # Recreate on bind-mounted YAML changes.
-      io.driftware.librechat.config-revision: crawl4ai-network-v2
+      io.driftware.librechat.config-revision: auto-memory-reranking-v1
       traefik.enable: "true"
       traefik.docker.network: traefik
       traefik.http.routers.librechat.rule: Host(`chat.s3tupw1zard.dev`)

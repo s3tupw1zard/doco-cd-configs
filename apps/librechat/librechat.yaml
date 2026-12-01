@@ -3,6 +3,9 @@ cache: true
 interface:
   # Native features; no local execution service until the KVM safety gate passes.
   runCode: false
+  modelSelect: true
+  parameters: true
+  presets: true
   schedules:
     use: true
     create: true
@@ -13,27 +16,59 @@ interface:
     autoDisableAfterFailures: 3
   mcpServers:
     use: true
-    create: false
+    create: true
     share: false
     public: false
 memory:
   disabled: false
   personalize: true
-  tokenLimit: 2000
-  maxInputTokens: 4000
+  tokenLimit: 4000
+  maxInputTokens: 8000
+  messageWindowSize: 10
   agent:
     enabled: true
     provider: LiteLLM
-    model: free-nemotron-lightning
+    model: chat-glm-5.3-flash
+summarization:
+  enabled: true
+  provider: LiteLLM
+  model: chat-glm-5.3-flash
+  maxSummaryTokens: 4096
+  reserveRatio: 0.1
+  trigger:
+    type: token_ratio
+    value: 0.8
+  retainRecent:
+    turns: 5
+    tokens: 8000
+  contextPruning:
+    enabled: true
+    keepLastAssistants: 5
+    softTrimRatio: 0.3
+    hardClearRatio: 0.5
+    minPrunableToolChars: 50000
+modelSpecs:
+  enforce: false
+  prioritize: true
+  list:
+    - name: auto
+      label: Auto
+      softDefault: true
+      preset:
+        endpoint: LiteLLM
+        model: auto
 webSearch:
   searchProvider: searxng
   searxngInstanceUrl: http://searxng:8080
   # Public keyless fetch service; not a locally hosted scraper.
   scraperProvider: keenable
-  rerankerType: none
+  # Cohere-compatible wire adapter; actual reranking runs on OpenRouter via LiteLLM.
+  rerankerType: cohere
+  cohereApiKey: "${LITELLM_API_KEY}"
   allowedAddresses:
     - searxng:8080
 mcpSettings:
+  # Keep the exact private-address exception for the existing internal crawler.
   allowedAddresses:
     - crawl4ai:11235
 mcpServers:
@@ -55,8 +90,8 @@ endpoints:
         X-LiteLLM-Session-Id: '{{LIBRECHAT_BODY_CONVERSATIONID}}'
       models:
         default:
-          - auto-free
           - auto
+          - auto-free
           - go-deepseek-v4.1-flash
           - go-glm-5.3-flash
           - free-nemotron-lightning
@@ -64,6 +99,8 @@ endpoints:
           - free-nemotron-super-vl
           - free-nemotron-ultra
           - chat-glm-5.3-flash
+          - chat-gpt-oss-20b
+          - chat-gpt-oss-120b
           - chat-glm-5.3
           - chat-deepseek-v4.1-flash
           - chat-deepseek-v4.1-flash-1017
@@ -74,5 +111,4 @@ endpoints:
         fetch: false
       titleConvo: true
       titleModel: chat-glm-5.3-flash
-      summarize: false
       modelDisplayLabel: LiteLLM

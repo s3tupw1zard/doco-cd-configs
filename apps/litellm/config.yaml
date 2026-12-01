@@ -100,6 +100,18 @@ model_list:
     litellm_params:
       model: openrouter/z-ai/glm-5.3-flash
       api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: chat-gpt-oss-20b
+    litellm_params:
+      model: openrouter/openai/gpt-oss-20b
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: chat
+  - model_name: chat-gpt-oss-120b
+    litellm_params:
+      model: openrouter/openai/gpt-oss-120b
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: chat
   - model_name: chat-deepseek-v4.1-flash
     litellm_params:
       model: openrouter/deepseek/deepseek-v4.1-flash
@@ -227,6 +239,17 @@ model_list:
           REASONING: chat-glm-5.3
     model_info:
       mode: chat
+
+  # LibreChat's Cohere adapter sends the fixed alias rerank-v3.5.
+  # Use LiteLLM's Cohere-compatible transport, not a Cohere API account.
+  # api_base ends in /api: the adapter appends /v1/rerank.
+  - model_name: rerank-v3.5
+    litellm_params:
+      model: cohere/mongodb/rerank-2.5-lite
+      api_base: https://openrouter.ai/api
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: rerank
 
   # Dedicated general-use embedding model for LibreChat RAG (not OpenCode Go).
   - model_name: embedding-text-embedding-3-small
