@@ -574,3 +574,7 @@ References:
 - https://github.com/BerriAI/lens/blob/v0.4.0/deploy/lens/compose.yaml
 - https://github.com/BerriAI/lens/blob/v0.4.0/docs/analysis.md
 - https://github.com/BerriAI/lens/blob/v0.4.0/docs/opencode.md
+
+## LibreChat rerank compatibility alias
+
+`rerank-v3.5` is a dedicated rerank-only alias required by LibreChat's fixed Cohere request model name. The actual upstream is OpenRouter `mongodb/rerank-2.5-lite` via the Cohere-compatible transport at https://openrouter.ai/api/v1/rerank (the provider appends /v1/rerank). Uses the existing OPENROUTER_API_KEY; no Cohere key required. Add the alias and the two GPT-OSS chat aliases to the dedicated LibreChat virtual key, not unrelated clients. Verify /v1/rerank with a restricted key and synthetic documents before enabling LibreChat; confirm upstream ID, response indices/scores, and OpenRouter billing. The compatibility transport may not preserve OpenRouter usage.cost; reconcile spend separately. Existing Auto router tiers stay unchanged.

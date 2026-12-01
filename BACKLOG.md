@@ -13,6 +13,10 @@ Current operational instructions belong in the root and application READMEs. Thi
 | Restricted LibreChat MongoDB to stable 8.x releases | [#1368](https://github.com/s3tupw1zard/doco-cd-configs/pull/1368) |
 | Archived Morphic (Compose, README, old Doco-CD descriptor); removed active deployment, provisioning and Renovate entries | [#1369](https://github.com/s3tupw1zard/doco-cd-configs/pull/1369) |
 | Added two Go coding aliases to LibreChat, paid title model, renamed auto-paid to auto, enabled message logging | [#1370](https://github.com/s3tupw1zard/doco-cd-configs/pull/1370) |
+| Set LibreChat `auto` as the soft default; retained free model selection, parameters and presets; added OpenRouter GPT-OSS-20B/120B chat aliases | [#1383](https://github.com/s3tupw1zard/doco-cd-configs/pull/1383) |
+| Switched automatic memory to GLM 5.3 Flash, increased memory limits and enabled global summarization and context pruning | [#1383](https://github.com/s3tupw1zard/doco-cd-configs/pull/1383) |
+| Enabled personal MCP server creation; retained disabled sharing/public access and the scoped Crawl4AI address exception | [#1383](https://github.com/s3tupw1zard/doco-cd-configs/pull/1383) |
+| Configured web search reranking via LiteLLM's Cohere-compatible adapter and OpenRouter MongoDB rerank-2.5-lite | [#1383](https://github.com/s3tupw1zard/doco-cd-configs/pull/1383) |
 
 ## Latest configuration changes
 
