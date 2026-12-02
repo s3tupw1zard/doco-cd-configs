@@ -12,7 +12,7 @@ services:
     labels:
       traefik.enable: "true"
       # Recreate the proxy so the updated bind-mounted config is loaded.
-      io.driftware.litellm.config-revision: librechat-reranking-v1
+      io.driftware.litellm.config-revision: lens-analysis-models-v1
       traefik.docker.network: traefik
       traefik.http.routers.litellm.rule: Host(`api.s3tupw1zard.dev`)
       traefik.http.routers.litellm.entrypoints: web
@@ -267,7 +267,6 @@ configs:
           <metric_log><ttl>event_date + INTERVAL 1 DAY DELETE</ttl></metric_log>
           <query_metric_log><ttl>event_date + INTERVAL 1 DAY DELETE</ttl></query_metric_log>
           <query_views_log><ttl>event_date + INTERVAL 1 DAY DELETE</ttl></query_views_log>
-          <asynchronous_metric_log><ttl>event_date + INTERVAL 1 DAY DELETE</ttl></asynchronous_metric_log>
           <asynchronous_insert_log><ttl>event_date + INTERVAL 1 DAY DELETE</ttl></asynchronous_insert_log>
           <aggregated_zookeeper_log><ttl>event_date + INTERVAL 1 DAY DELETE</ttl></aggregated_zookeeper_log>
           <zookeeper_connection_log><ttl>event_date + INTERVAL 1 DAY DELETE</ttl></zookeeper_connection_log>
