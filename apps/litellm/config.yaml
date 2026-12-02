@@ -128,12 +128,68 @@ model_list:
     litellm_params:
       model: openai/gpt-6-luna
       api_key: os.environ/OPENAI_API_KEY
+      # Deployment default only (low cost, tool calling): clients may send
+      # reasoning_effort per request, so thinking remains available on chat.
       reasoning_effort: "none"
+    model_info:
+      mode: chat
+      supports_reasoning: true
   - model_name: chat-gpt-5.6-luna
     litellm_params:
       model: openai/gpt-5.6-luna
       api_key: os.environ/OPENAI_API_KEY
+      # Deployment default only (low cost, tool calling): clients may send
+      # reasoning_effort per request, so thinking remains available on chat.
       reasoning_effort: "none"
+    model_info:
+      mode: chat
+      supports_reasoning: true
+  # Analysis-only aliases for LiteLLM Lens (investigations, signals, eval
+  # judging). They duplicate the chat upstreams with fixed token caps so
+  # Lens starts and stays at a bounded output allowance: with
+  # max_output_tokens at Lens's initial 16,384-token allowance there is no
+  # cut-off retry growth (Lens otherwise grows the allowance in 4x steps up
+  # to this limit), and oversized traces fail fast as context-exceeded
+  # instead of streaming for minutes with reasoning on.
+  # Intended consumer: the Lens analysis virtual key only; do not add these
+  # aliases to client keys.
+  - model_name: analysis-glm-5.3-flash
+    litellm_params:
+      model: openrouter/z-ai/glm-5.3-flash
+      api_key: os.environ/OPENROUTER_API_KEY
+      # OpenRouter's documented reasoning off-switch. Verify the deployed
+      # GLM provider accepts it; if a provider rejects enabled:false,
+      # remove this line and rely on the output cap alone.
+      extra_body: {"reasoning": {"enabled": false}}
+    model_info:
+      mode: chat
+      # OpenRouter provider maximum for z-ai/glm-5.3-flash; verify against
+      # /model/info and the OpenRouter model page after deployment.
+      max_input_tokens: 1000000
+      # Fixed analysis cap, equal to Lens's initial output allowance.
+      max_output_tokens: 16384
+  - model_name: analysis-gpt-5.6-luna
+    litellm_params:
+      model: openai/gpt-5.6-luna
+      api_key: os.environ/OPENAI_API_KEY
+      reasoning_effort: "none"
+    model_info:
+      mode: chat
+      # ~1.1M provider context (verify against /model/info after deployment).
+      max_input_tokens: 1100000
+      # Fixed analysis cap, equal to Lens's initial output allowance.
+      max_output_tokens: 16384
+  - model_name: analysis-gpt-6-luna
+    litellm_params:
+      model: openai/gpt-6-luna
+      api_key: os.environ/OPENAI_API_KEY
+      reasoning_effort: "none"
+    model_info:
+      mode: chat
+      # ~1.1M provider context (verify against /model/info after deployment).
+      max_input_tokens: 1100000
+      # Fixed analysis cap, equal to Lens's initial output allowance.
+      max_output_tokens: 16384
   # General chat: strictly separate from OpenCode Go allowance.
   - model_name: free-nemotron-lightning
     litellm_params:
