@@ -185,7 +185,7 @@ services:
     security_opt: [no-new-privileges:true]
   lens-clickhouse:
     container_name: litellm-lens-clickhouse
-    image: clickhouse/clickhouse-server:26.11.7.10@sha256:307d2af270723594bc712088f1dc752c57701966d3d161e3ef64816db9b7ea3e
+    image: clickhouse/clickhouse-server:26.11.18.10@sha256:4ad0a49e59049a6a1782b8ab586f3e90597f4b2c20386a3bb62c6e9b9b484aea
     restart: unless-stopped
     networks:
       - lens_storage
