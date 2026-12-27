@@ -28,7 +28,7 @@ services:
         max-file: "3"
   socket-proxy:
     container_name: traefik-docker-socket-proxy
-    image: ghcr.io/tecnativa/docker-socket-proxy:latest@sha256:be1ac64f33bd82043beb504822a17ba6b71668ea1ad7cf51a9a01d27bb7ab047
+    image: ghcr.io/tecnativa/docker-socket-proxy:latest@sha256:db498882be4d6725fecebfe4654e69738ace919c783702d7116dd650aeeda57a
     restart: unless-stopped
     environment:
       CONTAINERS: "1"
